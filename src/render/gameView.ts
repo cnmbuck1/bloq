@@ -48,7 +48,10 @@ const FONT = '-apple-system, "SF Pro Display", "Helvetica Neue", Arial, sans-ser
 const ROTATE_OVERLAP = 18;
 
 export class GameView {
-  readonly g: CanvasRenderingContext2D;
+  g: CanvasRenderingContext2D;
+  /** Build 13: the backdrop layer (its own canvas, behind the game canvas). */
+  private back: HTMLCanvasElement;
+  private bg: CanvasRenderingContext2D;
   layout!: Layout;
   animator = new Animator();
   drag: DragState | null = null;
@@ -73,7 +76,14 @@ export class GameView {
   private boardBg: HTMLCanvasElement | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement, private getState: () => GameState) {
-    this.g = canvas.getContext('2d', { alpha: false })!;
+    // Build 13: the game canvas is transparent over a separate backdrop canvas (see drawBackdrop).
+    this.g = canvas.getContext('2d')!;
+    this.back = document.createElement('canvas');
+    this.back.className = canvas.className;
+    this.back.setAttribute('aria-hidden', 'true');
+    this.back.style.pointerEvents = 'none';
+    canvas.parentElement?.insertBefore(this.back, canvas);
+    this.bg = this.back.getContext('2d', { alpha: false })!;
   }
 
   resize() {
@@ -82,6 +92,8 @@ export class GameView {
     this.dpr = Math.min(window.devicePixelRatio || 1, 3);
     this.canvas.width = Math.round(W * this.dpr);
     this.canvas.height = Math.round(H * this.dpr);
+    this.back.width = this.canvas.width;
+    this.back.height = this.canvas.height;
     setRenderScale(this.dpr);
 
     // Build 7: the board is the largest square that fits: up to 93% of the width (a 3.5% gutter each side), with the
@@ -113,6 +125,7 @@ export class GameView {
     this.layout = { W, H, bx, by, boardPx, frame, pad, pitch, cell: pitch - gap, gap, energyY, energyH, trayTop, trayH, slotW, slotH, slotGap, trayLeft, trayCell, trayW };
     this.boardBg = null;
     this.bgCache = null;
+    this.backdropAt = -1e9;
     // Glow sprites are keyed by size, so they stay valid across resizes (and stay warm); just keep the set small.
     if (this.glowCache.size > 24) this.glowCache.clear();
   }
@@ -203,6 +216,36 @@ export class GameView {
       this.glowCache.set(key, e);
     }
     return e;
+  }
+
+  /**
+   * Build 13: static pieces that carry a live shadowBlur (tray platforms, the Overdrive-ready corners, lit energy
+   * cells, meter rings) are painted once into a device-pixel-aligned image and then stamped each frame. iPhone
+   * WebKit blurs shadows on the CPU, so a dozen live blurs a frame kept the game at a constant heavy load and made
+   * touch input queue behind slow frames. The baked copy is drawn 1:1 to device pixels, so it looks the same.
+   */
+  private bakedCache = new Map<string, { c: HTMLCanvasElement; ox: number; oy: number; w: number; h: number }>();
+  private baked(key: string, x: number, y: number, w: number, h: number, pad: number, paint: (q: CanvasRenderingContext2D) => void, alpha = 1) {
+    if (alpha <= 0.003) return;
+    const d = this.dpr;
+    const ox = Math.floor((x - pad) * d) / d, oy = Math.floor((y - pad) * d) / d;
+    const full = `${key}|${(x - ox).toFixed(3)}|${(y - oy).toFixed(3)}|${w.toFixed(2)}|${h.toFixed(2)}|${d}`;
+    let e = this.bakedCache.get(full);
+    if (!e) {
+      if (this.bakedCache.size > 64) this.bakedCache.clear();
+      const c = document.createElement('canvas');
+      const bw = Math.ceil((x + w + pad - ox) * d) + 1, bh = Math.ceil((y + h + pad - oy) * d) + 1;
+      c.width = bw; c.height = bh;
+      const q = c.getContext('2d')!;
+      q.setTransform(d, 0, 0, d, -ox * d, -oy * d);
+      paint(q);
+      e = { c, ox: x - ox, oy: y - oy, w: bw / d, h: bh / d };
+      this.bakedCache.set(full, e);
+    }
+    const g = this.g;
+    if (alpha < 1) { g.save(); g.globalAlpha *= Math.min(1, alpha); }
+    g.drawImage(e.c, x - e.ox, y - e.oy, e.w, e.h);
+    if (alpha < 1) g.restore();
   }
 
   /** The perimeter rectangle every frame glow follows (see drawPerimeter). */
@@ -379,8 +422,10 @@ export class GameView {
 
   render(now: number) {
     const g = this.g, L = this.layout, state = this.getState(), A = this.animator;
+    this.drawBackdrop(now, state);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, this.canvas.width, this.canvas.height);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.drawBackground(now, state);
 
     g.save();
     if (A.shake && !this.reduced) {
@@ -804,16 +849,17 @@ export class GameView {
         if (p >= 1) this.drain = null; else lit = Math.max(lit, 1 - p);
       }
       if (lit > 0) {
-        g.save();
-        g.globalAlpha = lit;
-        g.shadowColor = THEME.pulse; g.shadowBlur = this.reduced ? 0 : 10;
-        const grad = g.createLinearGradient(x, y, x, y + c.h);
-        grad.addColorStop(0, THEME.pulseCore); grad.addColorStop(0.5, THEME.pulse); grad.addColorStop(1, '#2AA9B8');
-        g.fillStyle = grad;
-        roundRect(g, x, y, c.w, c.h, c.h / 2); g.fill();
-        g.fillStyle = 'rgba(255,255,255,0.55)';
-        roundRect(g, x + c.h * 0.4, y + 1, c.w - c.h * 0.8, Math.max(1, c.h * 0.22), 1); g.fill();
-        g.restore();
+        // Build 13: a lit cell (with its glow) is baked once and faded with alpha.
+        const blur = this.reduced ? 0 : 10;
+        this.baked(`seg|${blur}`, x, y, c.w, c.h, 24, (q) => {
+          q.shadowColor = THEME.pulse; q.shadowBlur = blur;
+          const grad = q.createLinearGradient(x, y, x, y + c.h);
+          grad.addColorStop(0, THEME.pulseCore); grad.addColorStop(0.5, THEME.pulse); grad.addColorStop(1, '#2AA9B8');
+          q.fillStyle = grad;
+          roundRect(q, x, y, c.w, c.h, c.h / 2); q.fill();
+          q.fillStyle = 'rgba(255,255,255,0.55)';
+          roundRect(q, x + c.h * 0.4, y + 1, c.w - c.h * 0.8, Math.max(1, c.h * 0.22), 1); q.fill();
+        }, lit);
       }
       // Arrival flash: cyan for line energy, gold-and-cyan for level-up energy.
       const hit = arr.find((a) => a.seg === i && now < a.t + 600);
@@ -838,6 +884,37 @@ export class GameView {
   odDuration = 5;
 
   /** Build 6: 0..1 Overdrive environment mix, eased so the change in and out is gradual. */
+  /**
+   * Build 13: the backdrop (reactor background, its slow light drifts and dust, the combo tint, clear blooms and the
+   * Overdrive warmth) lives on its own canvas behind the game canvas. It used to be rebuilt from several full-screen
+   * layers on every frame; an iPhone draws canvas on the CPU, so that alone held play near 30 fps and made touches
+   * wait. Everything on it moves or fades slowly (drifts move a fraction of a pixel per frame; blooms and tints fade
+   * over most of a second), so it repaints about 20 times a second. The board well stays on the game canvas, so
+   * everything over the board looks exactly as before.
+   */
+  private backdropAt = -1e9;
+  private lastEnvT = 0;
+  /** Eases the Overdrive warmth and combo tint every frame (the perimeter glow reads them too). */
+  private easeEnvelopes(now: number, state: GameState) {
+    const dt = Math.min(100, Math.max(0, now - (this.lastEnvT || now))); this.lastEnvT = now;
+    const od = state.od;
+    const odTarget = od && od.active > 0 ? 1 : 0;
+    this.odEnv += (odTarget - this.odEnv) * (this.reduced ? 1 : Math.min(1, dt / 900));
+    const combo = state.combo ?? 0;
+    this.comboEnv += (Math.min(1, combo / 5) - this.comboEnv) * Math.min(1, dt / 600);
+  }
+  private drawBackdrop(now: number, state: GameState) {
+    this.easeEnvelopes(now, state);
+    if (now - this.backdropAt < 48 && now >= this.backdropAt) return;
+    const main = this.g;
+    this.g = this.bg;
+    try {
+      this.bg.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.drawBackground(now);
+    } finally { this.g = main; }
+    this.backdropAt = now;
+  }
+
   private odEnv = 0;
   private lastBgT = 0;
   private dust: { x: number; y: number; vx: number; vy: number; born: number; life: number; r: number }[] = [];
@@ -848,7 +925,7 @@ export class GameView {
    * slow light drifts, rare dust motes, a bloom when a clear releases energy, a combo tint and the Overdrive warmth,
    * all eased so nothing flashes.
    */
-  private drawBackground(now: number, state: GameState) {
+  private drawBackground(now: number) {
     const g = this.g, L = this.layout;
     const cx = L.W / 2, cy = L.by + L.boardPx * 0.5;
     if (!this.bgCache) {
@@ -880,9 +957,6 @@ export class GameView {
     }
     g.drawImage(this.bgCache, 0, 0, L.W, L.H);
     const dt = Math.min(100, Math.max(0, now - (this.lastBgT || now))); this.lastBgT = now;
-    const od = state.od;
-    const odTarget = od && od.active > 0 ? 1 : 0;
-    this.odEnv += (odTarget - this.odEnv) * (this.reduced ? 1 : Math.min(1, dt / 900));
     const reduced = this.reduced || this.lowFx;
     // slow light drifts
     if (!reduced) {
@@ -903,9 +977,7 @@ export class GameView {
         g.beginPath(); g.arc(p.x + p.vx * age, p.y + p.vy * age, p.r, 0, Math.PI * 2); g.fill();
       }
     }
-    // combo tint (more ambient energy on consecutive clears)
-    const combo = state.combo ?? 0;
-    this.comboEnv += (Math.min(1, combo / 5) - this.comboEnv) * Math.min(1, dt / 600);
+    // combo tint (more ambient energy on consecutive clears); eased every frame in easeEnvelopes
     // energy release bloom
     const A = this.animator;
     const since = now - A.energyAt;
@@ -985,15 +1057,19 @@ export class GameView {
         }
       }
     } else if (ready) {
+      // Build 13: the corner marks (with their glow) are baked once; breathing only changes how strongly they show.
       const breathe = this.reduced ? 0.7 : 0.55 + 0.45 * Math.sin(now * 0.005);
-      g.strokeStyle = rgba(THEME.gold, 0.85 * breathe); g.lineWidth = Math.max(2, L.frame * 0.3); g.lineCap = 'round';
-      g.shadowColor = THEME.gold; g.shadowBlur = this.reduced ? 0 : 10;
-      const seg = w * 0.12;
-      const line = (x1: number, y1: number, x2: number, y2: number) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
-      line(x + rr, y, x + rr + seg, y); line(x + w - rr - seg, y, x + w - rr, y);
-      line(x + rr, y + w, x + rr + seg, y + w); line(x + w - rr - seg, y + w, x + w - rr, y + w);
-      line(x, y + rr, x, y + rr + seg); line(x, y + w - rr - seg, x, y + w - rr);
-      line(x + w, y + rr, x + w, y + rr + seg); line(x + w, y + w - rr - seg, x + w, y + w - rr);
+      const blur = this.reduced ? 0 : 10;
+      this.baked(`odready|${blur}|${L.frame.toFixed(2)}|${rr.toFixed(2)}`, x, y, w, w, 24, (q) => {
+        q.strokeStyle = rgba(THEME.gold, 0.85); q.lineWidth = Math.max(2, L.frame * 0.3); q.lineCap = 'round';
+        q.shadowColor = THEME.gold; q.shadowBlur = blur;
+        const seg = w * 0.12;
+        const line = (x1: number, y1: number, x2: number, y2: number) => { q.beginPath(); q.moveTo(x1, y1); q.lineTo(x2, y2); q.stroke(); };
+        line(x + rr, y, x + rr + seg, y); line(x + w - rr - seg, y, x + w - rr, y);
+        line(x + rr, y + w, x + rr + seg, y + w); line(x + w - rr - seg, y + w, x + w - rr, y + w);
+        line(x, y + rr, x, y + rr + seg); line(x, y + w - rr - seg, x, y + w - rr);
+        line(x + w, y + rr, x + w, y + rr + seg); line(x + w, y + w - rr - seg, x + w, y + w - rr);
+      }, breathe);
     }
     g.restore();
     // Overdrive activation: a bright gold front sweeping the whole perimeter once.
@@ -1042,12 +1118,13 @@ export class GameView {
       for (let i = 0; i < n; i++) {
         const lit = i < od.active;
         const sx = bx + i * (sw + gap);
-        g.save();
-        if (lit) { g.shadowColor = THEME.gold; g.shadowBlur = this.reduced ? 0 : 8; }
-        const grad = g.createLinearGradient(0, by, 0, by + bh);
-        grad.addColorStop(0, lit ? '#FFF3D1' : '#1A2430'); grad.addColorStop(1, lit ? '#C9A055' : '#121C26');
-        g.fillStyle = grad; roundRect(g, sx, by, sw, bh, bh / 2); g.fill();
-        g.restore();
+        const blur = lit && !this.reduced ? 8 : 0;
+        this.baked(`odseg|${lit ? 1 : 0}|${blur}`, sx, by, sw, bh, 20, (q) => {
+          if (blur) { q.shadowColor = THEME.gold; q.shadowBlur = blur; }
+          const grad = q.createLinearGradient(0, by, 0, by + bh);
+          grad.addColorStop(0, lit ? '#FFF3D1' : '#1A2430'); grad.addColorStop(1, lit ? '#C9A055' : '#121C26');
+          q.fillStyle = grad; roundRect(q, sx, by, sw, bh, bh / 2); q.fill();
+        });
       }
       return;
     }
@@ -1081,10 +1158,10 @@ export class GameView {
     const avail = this.odAvailable ? 0.5 + 0.5 * Math.sin(now * 0.008) : 0;
     const a = Math.max(pulse, avail);
     if (a > 0 && !this.reduced) {
-      g.save();
-      g.strokeStyle = rgba(THEME.gold, a); g.lineWidth = 2; g.shadowColor = THEME.gold; g.shadowBlur = 10;
-      roundRect(g, bx - 4, by - 4, bw + 8, bh + 8, (bh + 8) / 2); g.stroke();
-      g.restore();
+      this.baked('odring', bx - 4, by - 4, bw + 8, bh + 8, 24, (q) => {
+        q.strokeStyle = THEME.gold; q.lineWidth = 2; q.shadowColor = THEME.gold; q.shadowBlur = 10;
+        roundRect(q, bx - 4, by - 4, bw + 8, bh + 8, (bh + 8) / 2); q.stroke();
+      }, a);
     }
   }
 
@@ -1159,7 +1236,7 @@ export class GameView {
     }
   }
 
-  private drawPiece(piece: PieceInstance, shape: Shape, cx: number, cy: number, pitch: number, alpha: number, now: number, angle = 0, material?: MaterialLook, extra: { muted?: boolean; od?: boolean; bright?: number; under?: number } = {}) {
+  private drawPiece(piece: PieceInstance, shape: Shape, cx: number, cy: number, pitch: number, alpha: number, now: number, angle = 0, material?: MaterialLook, extra: { muted?: boolean; od?: boolean; bright?: number; under?: number; spriteSize?: number } = {}) {
     const L = this.layout;
     const gapRatio = L.gap / L.pitch;
     const cell = pitch * (1 - gapRatio);
@@ -1181,7 +1258,7 @@ export class GameView {
       const p = state.tray[i];
       const tutorialHidden = state.mode === 'tutorial' && this.tutorialTarget?.slot !== i;
       const empty = !p || tutorialHidden;
-      if (blockStyle() === 'b8') paintPlatform8(g, r.x, r.y, r.w, r.h, empty ? 0 : 1);
+      if (blockStyle() === 'b8') this.baked(`plat8|${empty ? 0 : 1}`, r.x, r.y, r.w, r.h, 24, (q) => paintPlatform8(q, r.x, r.y, r.w, r.h, empty ? 0 : 1));
       else if (blockStyle() === 'b6') paintPedestal(g, r.x, r.y, r.w, r.h, empty ? 0 : 1);
       else paintFrame(g, r.x, r.y, r.w, r.h, 14, 4, false);
       if (empty) {
@@ -1225,6 +1302,33 @@ export class GameView {
     }
   }
 
+  private dragShadowCache: { key: string; c: HTMLCanvasElement; ax: number; ay: number; w: number; h: number } | null = null;
+  /**
+   * The dragged piece's drop shadow at full board size: the same shadow (colour, 22 px blur, 12 px drop, in device
+   * pixels) the crystals used to cast live, rendered once on its own. ax/ay locate the piece centre in the image.
+   */
+  private dragShadow(piece: PieceInstance, shape: Shape, od: boolean) {
+    const L = this.layout, d = this.dpr;
+    const key = `${piece.defId}|${piece.rot ?? 0}|${L.pitch.toFixed(2)}|${d}|${od ? 1 : 0}|${currentMaterial().id}`;
+    if (this.dragShadowCache?.key === key) return this.dragShadowCache;
+    const pad = 40;
+    const w = shape.cols * L.pitch + pad * 2, h = shape.rows * L.pitch + pad * 2;
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(w * d); c.height = Math.ceil(h * d);
+    const q = c.getContext('2d')!;
+    // The crystals are drawn off to the left and only their shadow is pushed back into view.
+    const off = w + 50;
+    q.setTransform(d, 0, 0, d, -off * d, 0);
+    q.shadowColor = 'rgba(0,0,0,0.55)'; q.shadowBlur = 22; q.shadowOffsetY = 12; q.shadowOffsetX = off * d;
+    const cell = L.pitch * (1 - L.gap / L.pitch);
+    shape.cells.forEach(([dr, dc]) => {
+      const x = pad + dc * L.pitch + (L.pitch - cell) / 2, y = pad + dr * L.pitch + (L.pitch - cell) / 2;
+      drawBlock(q, x, y, cell, false, 0, true, { under: 0.5, od });
+    });
+    this.dragShadowCache = { key, c, ax: w / 2, ay: h / 2, w: c.width / d, h: c.height / d };
+    return this.dragShadowCache;
+  }
+
   private drawDragged(now: number) {
     const L = this.layout;
     const d = this.drag;
@@ -1232,13 +1336,18 @@ export class GameView {
       const s = this.dragScale(now);
       const small = this.trayCellFor(d.shape);
       const pitch = small + (L.pitch - small) * s;
-      this.g.save();
-      this.g.shadowColor = 'rgba(0,0,0,0.55)'; this.g.shadowBlur = 22; this.g.shadowOffsetY = 12;
       // Build 6 selected/dragged: lifted, brighter, with light under each crystal.
       const sel = this.reduced ? 1 : Math.min(1, (now - d.start) / 110);
       const st = this.getState();
-      this.drawPiece(d.piece, d.shape, d.x, d.y - d.lift * s, pitch, 1, now, 0, undefined, { bright: 0.18 * sel, under: 0.5 * sel, od: !!st.od && st.od.active > 0 });
-      this.g.restore();
+      const od = !!st.od && st.od.active > 0;
+      const cx = d.x, cy = d.y - d.lift * s;
+      // Build 13: the drop shadow is baked once per pick-up (it was a live 22 px blur on every layer of every crystal,
+      // every frame of the drag, the single largest cost while dragging on iPhone).
+      const sh = this.dragShadow(d.piece, d.shape, od);
+      const k = pitch / L.pitch;
+      this.g.drawImage(sh.c, cx - sh.ax * k, cy - sh.ay * k, sh.w * k, sh.h * k);
+      // Sprites stay at board size while the piece grows from the tray (no per-frame sprite rebuilds).
+      this.drawPiece(d.piece, d.shape, cx, cy, pitch, 1, now, 0, undefined, { bright: 0.18 * sel, under: 0.5 * sel, od, spriteSize: L.cell });
     }
     const r = this.returning;
     if (r) {
@@ -1247,7 +1356,7 @@ export class GameView {
       const to = this.pieceCenter(r.slot);
       const shape = shapeOf(r.piece);
       const pitch = r.fromCell + (this.trayCellFor(shape) - r.fromCell) * e;
-      this.drawPiece(r.piece, shape, r.fromX + (to.x - r.fromX) * e, r.fromY + (to.y - r.fromY) * e, pitch, 1, now);
+      this.drawPiece(r.piece, shape, r.fromX + (to.x - r.fromX) * e, r.fromY + (to.y - r.fromY) * e, pitch, 1, now, 0, undefined, { spriteSize: L.cell });
       if (t >= 1) this.returning = null;
     }
   }

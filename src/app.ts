@@ -161,7 +161,11 @@ export class App {
     this.syncViewConfig();
     this.rotateBtns = [...document.querySelectorAll<HTMLButtonElement>('.rotate-btn')];
     new InputController(canvas, this.view, () => this.session.state, {
-      canPick: () => !this.session.locked && !this.view.animator.busy && !this.session.state.over && !this.overlay,
+      // Build 13: a piece can be picked up while the last move's clear or chain is still playing (the move is already
+      // fully resolved in the game state; the sequence is only visual). Dropping it settles that sequence first.
+      // The tutorial keeps its paced steps.
+      canPick: () => !this.session.state.over && !this.overlay
+        && (this.session.state.mode !== 'tutorial' || (!this.session.locked && !this.view.animator.busy)),
       onPick: () => { sfx.select(); haptic('select'); },
       onDrop: (slot, r, c) => this.drop(slot, r, c),
       onInvalidDrop: (_slot, overBoard) => {
@@ -560,7 +564,12 @@ export class App {
   }
 
   private rotate(slot: number) {
-    if (this.overlay || this.view.animator.busy || this.view.drag || this.editMode) return;
+    if (this.overlay || this.view.drag || this.editMode) return;
+    // Build 13: rotating no longer waits for the last move's animation; it settles it at once instead.
+    if (this.view.animator.busy) {
+      if (this.session.state.mode === 'tutorial') return;
+      this.view.animator.finish();
+    }
     const st = this.session.state;
     const piece = st.tray[slot];
     if (!piece) return;
@@ -590,6 +599,8 @@ export class App {
   }
 
   private drop(slot: number, row: number, col: number): boolean {
+    // Build 13: the piece may have been picked up while the previous move was still animating; settle it first.
+    if (this.session.locked && this.view.animator.busy) this.view.animator.finish();
     const result = this.session.tryPlace(slot, row, col);
     if (!result) return false;
     const tutorial = this.session.state.mode === 'tutorial';
