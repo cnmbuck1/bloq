@@ -218,6 +218,21 @@ function sprite(size: number, pulse: boolean, mat: MaterialLook, od = false): HT
   return c;
 }
 
+const mutedCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+/** A desaturated, dimmed copy of a sprite (unavailable tray pieces), made once per sprite. */
+function mutedSprite(spr: HTMLCanvasElement): HTMLCanvasElement {
+  let c = mutedCache.get(spr);
+  if (!c) {
+    c = document.createElement('canvas');
+    c.width = spr.width; c.height = spr.height;
+    const q = c.getContext('2d')!;
+    q.filter = 'saturate(0.35) brightness(0.8)';
+    q.drawImage(spr, 0, 0);
+    mutedCache.set(spr, c);
+  }
+  return c;
+}
+
 export interface BlockFx {
   scale?: number;
   alpha?: number;
@@ -235,6 +250,12 @@ export interface BlockFx {
   under?: number;
   /** Build 6: unavailable piece (desaturated, dimmed; same material). */
   muted?: boolean;
+  /**
+   * Build 13: size the crystal sprite is rendered at, when it differs from the drawn size. A piece growing from the
+   * tray to the board (or flying back) changes size every frame; without this each frame built and cached a fresh
+   * sprite, which stalled the lift and the return and filled memory with one-off canvases.
+   */
+  spriteSize?: number;
 }
 
 /**
@@ -353,7 +374,7 @@ export function drawBlock(g: CanvasRenderingContext2D, x: number, y: number, s: 
   const m = ss * MARGIN;
   if (alpha < 1) g.globalAlpha = alpha;
   const mat = fx.material ?? current;
-  const spr = sprite(s, pulse, mat, fx.od);
+  const spr = sprite(fx.spriteSize ?? s, pulse, mat, fx.od);
   const st = blockStyle();
   if (fx.under && fx.under > 0) {
     const cx = ox + ss / 2, cy = oy + ss * 0.62, R = ss * 0.95;
@@ -361,9 +382,8 @@ export function drawBlock(g: CanvasRenderingContext2D, x: number, y: number, s: 
     rg.addColorStop(0, rgba(pulse ? THEME.pulse : mat.color, 0.42 * fx.under)); rg.addColorStop(1, rgba(pulse ? THEME.pulse : mat.color, 0));
     g.fillStyle = rg; g.fillRect(cx - R, cy - R, R * 2, R * 2);
   }
-  if (fx.muted) g.filter = 'saturate(0.35) brightness(0.8)';
-  g.drawImage(spr, ox - m, oy - m, ss + m * 2, ss + m * 2);
-  if (fx.muted) g.filter = 'none';
+  // Build 13: the muted look is baked into a cached copy; a canvas filter on every draw was very slow on iPhone.
+  g.drawImage(fx.muted ? mutedSprite(spr) : spr, ox - m, oy - m, ss + m * 2, ss + m * 2);
   if (pulse) {
     if (blockStyle() === 'b4') drawPulseCore(g, ox, oy - ss * 0.04 * visuals.depth, ss, t, reduced, fx.charge ?? 0);
     else drawPulseAura(g, ox, oy, ss, t, reduced, fx.charge ?? 0);
