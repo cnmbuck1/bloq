@@ -24,6 +24,7 @@ const SRC: Record<GemKey | 'compartment', string> = { pink, amethyst, emerald, a
 /** Material id (config.materials) -> gemstone. Materials, names and unlock levels are unchanged; only the look is. */
 export const GEM_FOR_MATERIAL: Record<string, GemKey> = {
   magenta: 'pink', violet: 'amethyst', emerald: 'emerald', amber: 'amber', crimson: 'ruby', platinum: 'diamond',
+  sapphire: 'sapphire', topaz: 'topaz',
 };
 export const gemFor = (materialId: string): GemKey => GEM_FOR_MATERIAL[materialId] ?? 'sapphire';
 

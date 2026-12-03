@@ -96,7 +96,17 @@ export interface GameState {
   daily?: DailyProgress;
   /** Build 4: game set up with developer tools; never submits scores. */
   dev?: boolean;
+  /** Build 15: a new player's Classic game (they have never used Overdrive): FIRST_RUN_ASSIST applies until they do. */
+  firstRun?: boolean;
 }
+
+/**
+ * Build 15 first-session check: a new player should reach their first Overdrive within about 3 minutes. Bot
+ * playtests put it at ~25 placements unassisted (and weaker play often lost the board first), so until Overdrive has
+ * been activated once in a firstRun game, the meter starts half charged and a single line charges 15 instead of 10.
+ * That brings the median to ~13 placements. Scoring, pieces and everything after the first activation are unchanged.
+ */
+export const FIRST_RUN_ASSIST = { startCharge: 50, singleLineCharge: 15 } as const;
 
 export interface MoveResult {
   slot: number;
@@ -173,7 +183,11 @@ export const freshStats = (): GameStats => ({
 export const freshOverdrive = (charge = 0): OverdriveState => ({ charge, active: 0, freeLeft: 0, score: 0 });
 
 /** The config a game plays under: games started before Build 4 keep ruleset 1 scoring and thresholds. */
-export function rulesFor(cfg: GameConfig, state: Pick<GameState, 'ruleset'>): GameConfig {
+export function rulesFor(cfg: GameConfig, state: Pick<GameState, 'ruleset'> & Partial<Pick<GameState, 'firstRun' | 'stats'>>): GameConfig {
+  if (state.firstRun && !(state.stats?.odActivations ?? 0)) {
+    const chargeLines = cfg.overdrive.chargeLines.map((c, i) => (i === 1 ? Math.max(c, FIRST_RUN_ASSIST.singleLineCharge) : c));
+    cfg = { ...cfg, overdrive: { ...cfg.overdrive, chargeLines } };
+  }
   if ((state.ruleset ?? CURRENT_RULESET) !== 1) return cfg;
   const L = LEGACY_RULESET_1;
   return { ...cfg, scoring: L.scoring, progression: { ...cfg.progression, thresholds: L.thresholds, extraGapStep: L.extraGapStep } };
@@ -236,6 +250,8 @@ export interface NewGameOptions {
   board?: Board; pulseChance?: number; mode?: GameMode; energy?: number; score?: number;
   /** Build 4. */
   overdrive?: number; daily?: Omit<DailyProgress, 'seqPos'>; ruleset?: number;
+  /** Build 15: a new player's first Classic games (see FIRST_RUN_ASSIST). */
+  firstRun?: boolean;
 }
 
 export function newGame(seed: number, cfg: GameConfig = DEFAULT_CONFIG, opts: NewGameOptions = {}): GameState {
@@ -243,6 +259,8 @@ export function newGame(seed: number, cfg: GameConfig = DEFAULT_CONFIG, opts: Ne
   const board = opts.board ?? emptyBoard(cfg.boardSize);
   const energy = opts.energy ?? cfg.rotation.startCharges;
   const mode = opts.mode ?? (opts.daily ? 'daily' : 'classic');
+  const firstRun = !!opts.firstRun && mode === 'classic';
+  const startCharge = opts.overdrive ?? (firstRun ? FIRST_RUN_ASSIST.startCharge : 0);
   const ruleset = opts.ruleset ?? cfg.ruleset;
   const rules = rulesFor(cfg, { ruleset });
   // A starting score (developer scenarios) starts at the level that score has reached.
@@ -257,7 +275,7 @@ export function newGame(seed: number, cfg: GameConfig = DEFAULT_CONFIG, opts: Ne
   const state: GameState = {
     mode, seed, rngState: rng.state, board, tray, recent, score, combo: 0, energy, level,
     stats: freshStats(), over: false, pulseChance: opts.pulseChance,
-    ruleset, shield: 0, od: freshOverdrive(Math.min(100, opts.overdrive ?? 0)), ...(daily ? { daily } : {}),
+    ruleset, shield: 0, od: freshOverdrive(Math.min(100, startCharge)), ...(daily ? { daily } : {}), ...(firstRun ? { firstRun } : {}),
   };
   state.over = stateIsOver(state, cfg);
   return state;

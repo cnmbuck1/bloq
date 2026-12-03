@@ -2,7 +2,7 @@
 // haptics, persistence and analytics.
 
 import { drawOrbIcon } from './brand/cnmbuck-orb';
-import { DEFAULT_CONFIG, type GameConfig, type LevelUpEnergy, type MaterialDef, type OverdriveRotation, type RotationMode } from './engine/config';
+import { DEFAULT_CONFIG, levelMaterials, type GameConfig, type LevelUpEnergy, type MaterialDef, type OverdriveRotation, type RotationMode } from './engine/config';
 import { levelForScore, levelProgress, levelThreshold, levelTitle } from './engine/progression';
 import { effectiveRotation, newGame, overState, rulesFor, stateIsOver, type GameState, type MoveResult } from './engine/game';
 import { inspectSave, serializeGame, type SaveData } from './engine/save';
@@ -20,6 +20,7 @@ import {
   recordSessionGames, syncDaily, type LifetimeStats, type RecordContext,
 } from './game/stats';
 import {
+  FREEZE_EVERY, FREEZE_MAX, applyStreakFreezes, awardStreakFreeze,
   monthCalendar, parseDailyRecords, recordDailyResult, recordDailyStart, streaks, weekStrip, bestDays, labelShift, recordsByLabel, localDateId, type DailyRecords,
 } from './game/dailyRecords';
 import {
@@ -78,6 +79,8 @@ const ACH_ICONS: Record<AchievementIcon, string> = {
   daily: svg('<rect x="4" y="5.5" width="16" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><rect x="7.5" y="13" width="3.5" height="3.5" rx=".8" fill="currentColor"/>'),
   streak: svg('<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2-4.6.3 1.6 1 2.6 2 3 0-3 0-5.5 1-8.4z" fill="currentColor"/>'),
 };
+/** Build 15: the Streak Freeze mark (a small snowflake that inherits the text colour). */
+const FREEZE_SVG = '<svg class="fz" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true"><path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5M3.6 10.6l3.7-.6-1.3-3.6M20.4 13.4l-3.7.6 1.3 3.6M3.6 13.4l3.7.6-1.3 3.6M20.4 10.6l-3.7-.6 1.3-3.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const defaultDev = (): DevConfig => ({
   rotationMode: DEFAULT_CONFIG.rotation.mode, startCharges: DEFAULT_CONFIG.rotation.startCharges, maxCharges: DEFAULT_CONFIG.rotation.maxCharges,
   cost: DEFAULT_CONFIG.rotation.cost, energyPerLine: DEFAULT_CONFIG.rotation.energyPerLine, pulseChance: DEFAULT_CONFIG.generation.pulseChance,
@@ -263,6 +266,7 @@ export class App {
     }
     // Daily card: today's state with the best that applies to it, then the streak. Never truncated: it wraps instead.
     const id = this.today();
+    this.checkFreezes();
     const day = this.daily.days[id];
     const sk = streaks(this.daily, id);
     const saved = this.dailySave();
@@ -271,7 +275,8 @@ export class App {
       : saved ? `In progress · <b>${saved.state.stats.moves} of ${saved.state.daily?.limit ?? 30}</b> placements`
       : bestDaily > 0 ? `Ready to play · Best <b>${fmt(bestDaily)}</b>` : 'Ready to play';
     const streakText = sk.current > 0 ? `Streak <b>${sk.current} day${sk.current === 1 ? '' : 's'}</b>` : sk.longest > 0 ? `Longest streak <b>${sk.longest}</b>` : 'Start a streak today';
-    $('homeStreak').innerHTML = day?.completed ? `${streakText} · Next at ${this.resetClock()}` : streakText;
+    const fz = this.daily.freezes ? ` · ${FREEZE_SVG}${this.daily.freezes}` : '';
+    $('homeStreak').innerHTML = (day?.completed ? `${streakText} · Next at ${this.resetClock()}` : streakText) + fz;
     $('btnDaily').classList.toggle('done', !!day?.completed);
     this.applyMaterial(s.highestLevel);
     this.flushGameCenter();
@@ -282,10 +287,35 @@ export class App {
    * Overdrive use), once, quietly at launch. Unlocks are stored with their time, so nothing is ever granted twice.
    */
   private creditEarlier() {
+    this.checkFreezes();
     const sk = streaks(this.daily, this.today());
     const synced = syncDaily(this.stats, { completed: sk.completed, current: sk.current, longest: sk.longest, best: sk.best });
     const g = grantProgress(synced, this.cfg);
     if (g.stats !== this.stats) { this.stats = g.stats; store(KEYS.stats, JSON.stringify(this.stats)); }
+  }
+
+  /**
+   * Build 15: spends held Streak Freezes on missed days (at launch, and whenever home or the Daily screen shows,
+   * since the challenge can roll over while the app is open). Says so once, when it happens.
+   */
+  private checkFreezes() {
+    const { records, used } = applyStreakFreezes(this.daily, this.today());
+    if (!used.length) return;
+    this.daily = records;
+    store(KEYS.dailyRecords, JSON.stringify(this.daily));
+    track('streak_freeze_used', { days: used.length, left: records.freezes ?? 0, streak: streaks(records, this.today()).current });
+    const when = used.length === 1 ? this.dailyDate(used[0], false) : `${used.length} missed days`;
+    setTimeout(() => this.toast(`Streak saved! A Streak Freeze covered ${when}.`, 'freeze'), 1200);
+  }
+
+  /** Build 15: the next streak goal: a streak material, else the next Freeze, as one short line. */
+  private streakGoal(current: number): string {
+    const plural = (n: number) => `${n} more day${n === 1 ? '' : 's'}`;
+    const next = this.cfg.materials.find((m) => m.streakDays && !this.stats.unlockedMaterials.includes(m.id) && current < m.streakDays);
+    if (next?.streakDays) return `<b>${plural(next.streakDays - current)}</b> in a row unlocks ${next.name}`;
+    const held = this.daily.freezes ?? 0;
+    if (held >= FREEZE_MAX) return `${FREEZE_SVG} Streak Freezes full. A missed day is covered for you.`;
+    return `<b>${plural(FREEZE_EVERY - (current % FREEZE_EVERY))}</b> in a row earns a Streak Freeze`;
   }
 
   /** Build 1 saves migrate; anything that can't be restored is cleared with an explanation. Records are kept. */
@@ -351,7 +381,10 @@ export class App {
 
   /** A new Classic game under the current ruleset (dev: optionally ruleset 1 for comparison). Dev games never submit. */
   private freshClassic(): GameState {
-    const st = newGame(newSeed(), this.cfg, { ruleset: this.dev.ruleset === 1 ? 1 : undefined });
+    // Build 15: until the player has used Overdrive once, Classic games start with a half-charged meter and single
+    // lines charge a little more (see FIRST_RUN_ASSIST), so a new player reaches it in about a minute or two.
+    const firstRun = this.stats.odActivations === 0 && this.dev.ruleset !== 1;
+    const st = newGame(newSeed(), this.cfg, { ruleset: this.dev.ruleset === 1 ? 1 : undefined, ...(firstRun ? { firstRun: true } : {}) });
     return this.devEnabled ? { ...st, dev: true } : st;
   }
 
@@ -413,6 +446,7 @@ export class App {
 
   private renderDailyHub() {
     const id = this.today();
+    this.checkFreezes();
     const day = this.daily.days[id];
     const st = streaks(this.daily, id);
     const saved = this.dailySave();
@@ -425,15 +459,18 @@ export class App {
     $('btnDailyStart').textContent = saved ? 'CONTINUE CHALLENGE' : day?.completed ? 'PLAY AGAIN' : 'START CHALLENGE';
     const best = Math.max(st.best, this.stats.bestDaily);
     const stat = (v: string, k: string, cls = '') => `<div class="dl-stat ${cls}"><b>${v}</b><span>${k}</span></div>`;
-    $('dhStats').innerHTML = stat(`${st.current}`, st.current === 1 ? 'day streak' : 'day streak', 'streak')
-      + stat(`${st.completed}`, 'completed') + stat(best ? fmt(best) : '–', 'best daily');
+    // Build 15: Freezes take the middle figure (completed days are on the history screen).
+    const held = this.daily.freezes ?? 0;
+    $('dhStats').innerHTML = stat(`${st.current}`, 'day streak', 'streak')
+      + stat(`${FREEZE_SVG}${held}`, held === 1 ? 'streak freeze' : 'streak freezes', 'freeze') + stat(best ? fmt(best) : '–', 'best daily');
+    $('dhGoal').innerHTML = this.streakGoal(st.current);
     const DOW = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     // Build 10: each box shows its local date; a completed day shows the date and a check; the current challenge
     // keeps its own outline. Boxes are local dates, each standing for the shared challenge that starts on it.
-    const word = { completed: 'completed', today: 'current challenge, not played yet', missed: 'missed', future: 'upcoming', before: 'before your first challenge' } as const;
+    const word = { completed: 'completed', frozen: 'missed, covered by a Streak Freeze', today: 'current challenge, not played yet', missed: 'missed', future: 'upcoming', before: 'before your first challenge' } as const;
     $('dhWeek').innerHTML = weekStrip(recordsByLabel(this.daily, this.dayShift()), this.labelOf(id)).map((d) =>
       `<div class="wk ${d.state}${d.isToday ? ' is-today' : ''}" role="listitem" aria-label="${dayLabel(d.id, false)}, ${d.isToday && d.state === 'completed' ? 'current challenge, completed' : word[d.state]}">`
-      + `<span class="wk-dow">${DOW[d.dow]}</span><span class="wk-dot"><b class="wk-num">${d.day}</b>${d.state === 'completed' ? '<i class="wk-check" aria-hidden="true">✓</i>' : ''}</span></div>`).join('');
+      + `<span class="wk-dow">${DOW[d.dow]}</span><span class="wk-dot"><b class="wk-num">${d.day}</b>${d.state === 'completed' ? '<i class="wk-check" aria-hidden="true">✓</i>' : d.state === 'frozen' ? `<i class="wk-check wk-fz">${FREEZE_SVG}</i>` : ''}</span></div>`).join('');
     $('dhNext').innerHTML = this.nextLine();
     // Build 6: the countdown stays live while the screen is open (and the screen refreshes itself at the UTC reset).
     clearInterval(this.dhTimer);
@@ -472,6 +509,7 @@ export class App {
     const rows: [string, string][] = [
       ['Current streak', `${st.current}`], ['Longest streak', `${Math.max(st.longest, this.stats.longestStreak)}`],
       ['Completed', `${st.completed}`], ['This month', `${st.thisMonth}`],
+      ['Streak Freezes', `${this.daily.freezes ?? 0} of ${FREEZE_MAX}`], ['Freezes used', `${this.daily.frozen?.length ?? 0}`],
       ['Best daily', st.best || this.stats.bestDaily ? fmt(Math.max(st.best, this.stats.bestDaily)) : '–'], [this.dailyIsLocalToday() ? 'Today\u2019s best' : 'Current challenge best', day?.completed ? fmt(day.best) : '–'],
     ];
     $('dhHistStats').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
@@ -480,7 +518,7 @@ export class App {
     $('dhRecords').innerHTML = recs.length
       ? recs.map((r, i) => `<li><span class="rk">${i + 1}</span><span class="rd">${this.dailyDate(r.id)}</span><b>${fmt(r.best)}</b></li>`).join('')
       : '<li class="empty">Complete a Daily Challenge to set your first record.</li>';
-    $('dhNote').textContent = `A new challenge starts every day at ${this.resetClock()} your time, the same moment for every player. Everyone plays the same board and pieces; replays are allowed and your first and best scores are both kept.`;
+    $('dhNote').textContent = `A new challenge starts every day at ${this.resetClock()} your time, the same moment for every player. Everyone plays the same board and pieces; replays are allowed and your first and best scores are both kept. Every ${FREEZE_EVERY} days in a row earns a Streak Freeze (hold up to ${FREEZE_MAX}); if you miss a day, one is used automatically so your streak continues. Streaks of 7 and 30 days unlock the Royal Sapphire and Golden Topaz materials.`;
   }
 
   private msToNext() {
@@ -494,9 +532,9 @@ export class App {
     const cal = monthCalendar(recordsByLabel(this.daily, this.dayShift()), today, y, m);
     $('calMonth').textContent = `${MONTHS[m - 1]} ${y}`;
     const dows = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span class="dow">${d}</span>`).join('');
-    const label = { completed: 'completed', today: 'current challenge', missed: 'not played', future: 'upcoming', before: '' } as const;
+    const label = { completed: 'completed', frozen: 'covered by a Streak Freeze', today: 'current challenge', missed: 'not played', future: 'upcoming', before: '' } as const;
     $('calGrid').innerHTML = dows + '<span></span>'.repeat(cal.leading) + cal.days.map((d) =>
-      `<span class="d ${d.state}${d.id === today ? ' today' : ''}" aria-label="${dayLabel(d.id, false)}${label[d.state] ? `, ${label[d.state]}` : ''}">${d.day}${d.state === 'completed' ? '<i aria-hidden="true">✓</i>' : ''}</span>`).join('');
+      `<span class="d ${d.state}${d.id === today ? ' today' : ''}" aria-label="${dayLabel(d.id, false)}${label[d.state] ? `, ${label[d.state]}` : ''}">${d.day}${d.state === 'completed' ? '<i aria-hidden="true">✓</i>' : d.state === 'frozen' ? FREEZE_SVG : ''}</span>`).join('');
     const [ty, tm] = today.split('-').map(Number);
     $<HTMLButtonElement>('calNext').disabled = y > ty || (y === ty && m >= tm);
   }
@@ -1057,6 +1095,17 @@ export class App {
     remove(KEYS.dailyRun);
     const today = this.today();
     const sk = streaks(this.daily, today);
+    // Build 15: a first completion that reaches a multiple of FREEZE_EVERY days earns a Streak Freeze.
+    let freezeEarned = false;
+    if (up.firstCompletion && id === today) {
+      const aw = awardStreakFreeze(this.daily, sk.current);
+      if (aw.awarded) {
+        this.daily = aw.records; freezeEarned = true;
+        store(KEYS.dailyRecords, JSON.stringify(this.daily));
+        track('streak_freeze_earned', { streak: sk.current, held: aw.records.freezes ?? 0 });
+      }
+    }
+    const matsBefore = this.earned.materials.length;
     this.stats = syncDaily(this.stats, { completed: sk.completed, current: sk.current, longest: sk.longest, best: sk.best });
     store(KEYS.stats, JSON.stringify(this.stats));
     this.grant();
@@ -1079,6 +1128,17 @@ export class App {
     $('drOd').textContent = fmt(st.stats.odActivations);
     $('drDone').textContent = `${Math.round((st.stats.moves / st.daily!.limit) * 100)}%`;
     $('drStreak').textContent = `${sk.current} day${sk.current === 1 ? '' : 's'}`;
+    // Build 15: streak rewards earned by this run, else the next streak goal (first completion only).
+    const streakMats = this.earned.materials.slice(matsBefore).filter((m) => m.streakDays);
+    const rewards = [
+      ...streakMats.map((m) => `<b>${m.streakDays}-day streak!</b> ${m.name} unlocked`),
+      ...(freezeEarned ? [`${FREEZE_SVG} <b>Streak Freeze earned</b> (${this.daily.freezes} of ${FREEZE_MAX})`] : []),
+    ];
+    const reward = $('drReward');
+    reward.innerHTML = rewards.length ? rewards.join('<br>') : up.firstCompletion ? this.streakGoal(sk.current) : '';
+    reward.classList.toggle('won', rewards.length > 0);
+    reward.hidden = !reward.innerHTML;
+    if (rewards.length) setTimeout(() => { sfx.unlock(); haptic('unlock'); }, 700);
     $('drRank').textContent = '–';
     $('drNext').innerHTML = `Next challenge in <b>${fmtCountdown(this.msToNext())}</b>`;
     // The share card shows the challenge's local date.
@@ -1183,6 +1243,7 @@ export class App {
     this.stats = recordOverdriveActivation(this.stats);
     this.grant();
     this.persist();
+    if (this.stats.odActivations === 1) track('first_overdrive', { ms: Math.round(this.elapsedMs), placements: st.stats.moves, assisted: !!st.firstRun, gamesPlayed: this.stats.gamesPlayed });
     track('overdrive_activated', { placements: st.stats.moves, score: st.score, ms: Math.round(this.elapsedMs), mode: st.mode, rescue: !!overState({ ...st0, od: st0.od }, this.cfg).odAvailable });
     this.updateOverdriveHud();
     this.refreshRotateButtons();
@@ -1627,13 +1688,15 @@ export class App {
       li.className = `mat${unlocked ? '' : ' locked'}${selected ? ' sel' : ''}`;
       const cv = document.createElement('canvas');
       li.appendChild(cv);
-      const range = this.materialRange(m);
-      li.insertAdjacentHTML('beforeend', `<div><div class="nm">${m.name}</div><div class="ds">${unlocked ? `Levels ${range}` : `Reach Level ${m.minLevel} to unlock`}</div></div>`);
+      // Build 15: streak rewards are unlocked by Daily streaks, not levels.
+      const how = m.streakDays ? `Complete ${m.streakDays} Daily Challenges in a row` : `Reach Level ${m.minLevel}`;
+      const desc = m.streakDays ? (unlocked ? `${m.streakDays}-day streak reward` : `${how} to unlock`) : unlocked ? `Levels ${this.materialRange(m)}` : `${how} to unlock`;
+      li.insertAdjacentHTML('beforeend', `<div><div class="nm">${m.name}</div><div class="ds">${desc}</div></div>`);
       const b = document.createElement('button');
       b.textContent = !unlocked ? 'LOCKED' : selected ? 'IN USE' : 'USE';
       b.disabled = !unlocked;
       b.setAttribute('aria-pressed', String(selected));
-      b.setAttribute('aria-label', unlocked ? `Use ${m.name}` : `${m.name}, locked. Reach Level ${m.minLevel}.`);
+      b.setAttribute('aria-label', unlocked ? `Use ${m.name}` : `${m.name}, locked. ${how}.`);
       b.addEventListener('click', () => this.selectMaterial('fixed', m.id));
       li.appendChild(b);
       list.appendChild(li);
@@ -1642,7 +1705,7 @@ export class App {
   }
 
   private materialRange(m: MaterialDef): string {
-    const mats = this.cfg.materials, i = mats.indexOf(m);
+    const mats = levelMaterials(this.cfg.materials), i = mats.indexOf(m);
     const next = mats[i + 1];
     return next ? (next.minLevel - 1 > m.minLevel ? `${m.minLevel}–${next.minLevel - 1}` : `${m.minLevel}`) : `${m.minLevel}+`;
   }
@@ -2088,6 +2151,9 @@ export class App {
     const hide = () => {
       this.view.animator.finish();
       if (this.screen === 'game') this.persist();
+      // Build 15: coming back to a game finds it paused (it was saved above, so it also survives the app closing).
+      const st = this.session.state;
+      if (this.screen === 'game' && !this.overlay && st.mode !== 'tutorial' && !st.over) this.openOverlay('pause');
       flushAnalytics();
       suspendAudio();
     };

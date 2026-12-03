@@ -2,8 +2,8 @@
 // Every achievement is a threshold on a career figure, so it can show progress and can never be earned twice.
 // Ids are stable strings, ready to map onto Game Center achievement ids later.
 
-import type { GameConfig, MaterialDef } from '../engine/config';
-import { materialsUnlockedAt } from '../engine/progression';
+import { levelMaterials, type GameConfig, type MaterialDef } from '../engine/config';
+import { materialForLevel, materialsUnlockedAt } from '../engine/progression';
 import type { LifetimeStats } from './stats';
 
 export type AchievementIcon = 'line' | 'rotate' | 'pulse' | 'chain' | 'clear' | 'combo' | 'level' | 'games' | 'points' | 'material'
@@ -53,7 +53,7 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
   A('veteran', 'Veteran', 'Complete 25 games', 'games', 25, (s) => s.gamesPlayed),
   A('dedicated', 'Dedicated', 'Complete 100 games', 'games', 100, (s) => s.gamesPlayed),
   A('million-point-club', 'Million Point Club', 'Earn 1,000,000 lifetime points', 'points', 1_000_000, (s) => s.lifetimePoints),
-  A('material-collector', 'Material Collector', 'Unlock all six materials', 'material', 6, (s) => s.unlockedMaterials.length),
+  A('material-collector', 'Material Collector', 'Unlock all six materials', 'material', 6, (s, cfg) => levelMaterials(cfg.materials).filter((m) => s.unlockedMaterials.includes(m.id)).length),
   // Build 4
   A('overdrive-initiate', 'Overdrive Initiate', 'Activate Overdrive for the first time', 'overdrive', 1, (s) => s.odActivations),
   A('energy-master', 'Energy Master', 'Activate Overdrive 25 times', 'overdrive', 25, (s) => s.odActivations),
@@ -87,7 +87,10 @@ export interface ProgressUpdate {
  */
 export function grantProgress(s: LifetimeStats, cfg: GameConfig, now = Date.now()): ProgressUpdate {
   const have = new Set(s.unlockedMaterials);
-  const newMaterials = cfg.materials.filter((m) => materialsUnlockedAt(cfg.materials, s.highestLevel).includes(m.id) && !have.has(m.id));
+  const byLevel = materialsUnlockedAt(cfg.materials, s.highestLevel);
+  // Build 15: streak rewards unlock from the longest Daily streak (so an earlier streak counts too).
+  const earned = (m: MaterialDef) => (m.streakDays ? (s.longestStreak ?? 0) >= m.streakDays : byLevel.includes(m.id));
+  const newMaterials = cfg.materials.filter((m) => earned(m) && !have.has(m.id));
   let stats: LifetimeStats = newMaterials.length
     ? { ...s, unlockedMaterials: cfg.materials.filter((m) => have.has(m.id) || newMaterials.includes(m)).map((m) => m.id) }
     : s;
@@ -106,14 +109,12 @@ export function activeMaterial(cfg: GameConfig, s: Pick<LifetimeStats, 'material
     const m = cfg.materials.find((x) => x.id === s.fixedMaterial);
     if (m) return m;
   }
-  let m = cfg.materials[0];
-  for (const x of cfg.materials) if (level >= x.minLevel) m = x;
-  return m;
+  return materialForLevel(cfg.materials, level);
 }
 
 /** One upcoming career goal for the results screen (never one already done). */
 export function nextMilestone(s: LifetimeStats, cfg: GameConfig): string | null {
-  const nextMat = cfg.materials.find((m) => !s.unlockedMaterials.includes(m.id));
+  const nextMat = levelMaterials(cfg.materials).find((m) => !s.unlockedMaterials.includes(m.id));
   if (nextMat) return `Reach Level ${nextMat.minLevel} to unlock ${nextMat.name}`;
   for (const a of ACHIEVEMENTS) {
     const p = achievementProgress(a, s, cfg);
@@ -148,5 +149,5 @@ export function achievementWeight(a: AchievementDef): number {
 
 /** The next locked material and the level that unlocks it (null when all are unlocked). */
 export function nextMaterial(s: LifetimeStats, cfg: GameConfig): MaterialDef | null {
-  return cfg.materials.find((m) => !s.unlockedMaterials.includes(m.id)) ?? null;
+  return levelMaterials(cfg.materials).find((m) => !s.unlockedMaterials.includes(m.id)) ?? null;
 }

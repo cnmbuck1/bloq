@@ -5,6 +5,7 @@
 import { KEYS, load, store } from './storage';
 
 export type AnalyticsEvent =
+  | 'streak_freeze_used' | 'streak_freeze_earned' | 'first_overdrive'
   | 'game_launched' | 'tutorial_started' | 'tutorial_completed' | 'tutorial_skipped'
   | 'game_started' | 'piece_placed' | 'invalid_placement' | 'lines_cleared' | 'pulse_activated'
   | 'chain_size' | 'game_ended' | 'game_restarted' | 'game_abandoned' | 'saved_run_replaced' | 'share_selected'
