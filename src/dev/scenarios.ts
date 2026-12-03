@@ -10,7 +10,7 @@ export interface Scenario {
   score?: number; combo?: number; career?: Partial<LifetimeStats>;
   /** Shown when the scenario loads: what to do to see it. */
   hint?: string;
-  group?: 'Build 2' | 'Build 3' | 'Build 4' | 'Build 4 showcase';
+  group?: 'Build 2' | 'Build 3' | 'Build 4' | 'Build 4 showcase' | 'Build 17';
   /** Build 4: Overdrive charge (0..100) and active placements left; Combo Protection left. */
   od?: { charge: number; active?: number };
   shield?: number;
@@ -108,4 +108,14 @@ const BUILD4: Scenario[] = ([
   { name: 'Perfect Clear with a Pulse', board: [E, E, E, E, E, E, E, 'XXXXX.XX'], tray: [p('i2v', 1), p('single'), p('o2')], energy: 3, score: 1000, hint: 'Vertical 2 with the Pulse into column 5, rows 6-7' },
 ] satisfies Scenario[]).map((s): Scenario => ({ ...s, group: 'Build 4' }));
 
-export const SCENARIOS: Scenario[] = [...SHOWCASE, ...BUILD4, ...BUILD3, ...SCENARIOS_B2];
+// ---------------------------------------------------------------- Build 17: level-up reward
+
+const CLUSTER = ['X.......', E, '...XXX..', '..XXXXX.', '..XPXXX.', '...XXX..', E, 'XXXXX...'];
+
+const BUILD17: Scenario[] = ([
+  { name: 'Level-up blast', board: CLUSTER, tray: [p('i3h'), p('o2'), p('single')], energy: 1, score: 3850, hint: 'Finish the bottom row: Level 3, the ribbon, then a free blast on the crowded middle (the Pulse stays)' },
+  { name: 'Milestone: Level 5', board: DENSE, tray: [p('single'), p('o2'), p('i3h')], energy: 1, score: 11900, od: { charge: 40 }, hint: 'Single at row 7, column 7: blast, fullest row and column sweep, +25% Overdrive, Emerald' },
+  { name: 'Milestone: Level 10', board: DENSE, tray: [p('single'), p('o2'), p('i3h')], energy: 1, score: 69900, hint: 'Single at row 7, column 7: Level 10 milestone' },
+] satisfies Scenario[]).map((s): Scenario => ({ ...s, group: 'Build 17' }));
+
+export const SCENARIOS: Scenario[] = [...BUILD17, ...SHOWCASE, ...BUILD4, ...BUILD3, ...SCENARIOS_B2];

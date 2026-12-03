@@ -6,7 +6,7 @@ import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 // Build 4 hierarchy: select very light < place / rotate light < single clear medium < multi clear medium-strong <
 // Pulse distinctive (double tap) < major chain layered < Overdrive strong success; level success; perfect premium.
 export type HapticKind = 'quad' | 'select' | 'place' | 'rotate' | 'clear' | 'multi' | 'pulse' | 'big' | 'invalid' | 'record' | 'levelup' | 'unlock'
-  | 'majorChain' | 'overdrive' | 'perfect' | 'shield';
+  | 'majorChain' | 'overdrive' | 'perfect' | 'shield' | 'levelBurst' | 'milestone';
 export type HapticIntensity = 'low' | 'medium' | 'high';
 
 const native = Capacitor.isNativePlatform();
@@ -38,6 +38,10 @@ export function haptic(kind: HapticKind) {
       case 'big': pattern([[0, () => Haptics.impact({ style: impact(2) })], [70, () => Haptics.impact({ style: impact(1) })], [140, () => Haptics.impact({ style: impact(0) })]]); return;
       case 'quad': pattern([[0, () => Haptics.impact({ style: impact(2) })], [80, () => Haptics.impact({ style: impact(2) })], [170, () => Haptics.impact({ style: impact(1) })], [260, () => Haptics.notification({ type: NotificationType.Success })]]); return;
       case 'perfect': pattern([[0, () => Haptics.impact({ style: impact(1) })], [80, () => Haptics.impact({ style: impact(2) })], [200, () => Haptics.notification({ type: NotificationType.Success })]]); return;
+      // Build 17: a level-up is a big moment: a heavy double hit into a success, then the blast and milestone sweep.
+      case 'levelup': pattern([[0, () => Haptics.impact({ style: impact(2) })], [90, () => Haptics.impact({ style: impact(2) })], [200, () => Haptics.notification({ type: NotificationType.Success })]]); return;
+      case 'levelBurst': pattern([[0, () => Haptics.impact({ style: impact(2) })], [60, () => Haptics.impact({ style: impact(1) })]]); return;
+      case 'milestone': pattern([[0, () => Haptics.impact({ style: impact(2) })], [70, () => Haptics.impact({ style: impact(2) })], [150, () => Haptics.impact({ style: impact(2) })], [280, () => Haptics.notification({ type: NotificationType.Success })]]); return;
       default: break;
     }
     const p = (() => {
@@ -50,7 +54,6 @@ export function haptic(kind: HapticKind) {
         // Build 8: an invalid drop is only a subtle tick (experimenting is never punished)
         case 'invalid': return Haptics.selectionChanged();
         case 'record': return Haptics.notification({ type: NotificationType.Success });
-        case 'levelup': return Haptics.notification({ type: NotificationType.Success });
         case 'unlock': return Haptics.impact({ style: impact(0) });
         default: return undefined;
       }
@@ -58,7 +61,7 @@ export function haptic(kind: HapticKind) {
     p?.catch(() => {});
     return;
   }
-  const ms = { select: 4, place: 8, rotate: 5, clear: 14, pulse: 18, big: [20, 40, 30], invalid: 4, quad: [24, 40, 24, 50, 30, 60, 16], record: [10, 50, 20], levelup: [12, 40, 12, 40, 24], unlock: 10,
-    multi: [16, 40, 10], majorChain: [24, 50, 16, 50, 28], overdrive: [30, 60, 14, 40, 20], perfect: [16, 40, 28, 60, 34], shield: 6 }[kind];
+  const ms = { select: 4, place: 8, rotate: 5, clear: 14, pulse: 18, big: [20, 40, 30], invalid: 4, quad: [24, 40, 24, 50, 30, 60, 16], record: [10, 50, 20], levelup: [28, 50, 28, 60, 30], unlock: 10,
+    multi: [16, 40, 10], majorChain: [24, 50, 16, 50, 28], overdrive: [30, 60, 14, 40, 20], perfect: [16, 40, 28, 60, 34], shield: 6, levelBurst: [26, 40, 16], milestone: [30, 50, 30, 50, 30, 80, 40] }[kind];
   try { navigator.vibrate?.(ms); } catch { /* unsupported */ }
 }

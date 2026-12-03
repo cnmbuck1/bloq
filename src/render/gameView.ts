@@ -1164,7 +1164,7 @@ export class GameView {
     const g = this.g, L = this.layout;
     const R = this.odRect();
     // Build 6: charge still in flight (motes) is shown only when it arrives.
-    const target = od.active > 0 ? 0 : Math.max(0, od.charge - this.animator.pendingOd);
+    const target = od.active > 0 ? 0 : Math.max(0, od.charge - this.animator.pendingOd - this.animator.heldOd);
     // The meter climbs smoothly to its new value.
     this.odShown = this.reduced ? target : this.odShown + (target - this.odShown) * 0.18;
     if (Math.abs(this.odShown - target) < 0.5 || target < this.odShown - 1) this.odShown = target;

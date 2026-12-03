@@ -733,6 +733,11 @@ export class App {
       onEnergy: (seg) => { sfx.energy(seg); this.refreshRotateButtons(); this.wake(); },
       onOdMote: () => { sfx.odAbsorb(this.session.state.od?.charge ?? 0); },
       onLevelUp: (r) => this.levelUp(r, fromMat.id !== toMat.id ? this.cfg.materials.find((m) => m.id === toMat.id) ?? null : null),
+      onReward: (r, kind) => {
+        if (kind === 'burst') { sfx.levelBurst(); haptic('levelBurst'); }
+        else { sfx.milestoneSweep(); haptic('milestone'); this.callout('MILESTONE · BONUS CLEAR + OVERDRIVE', 'lvlup', 1800); }
+        void r;
+      },
       onDone: (r) => this.afterResolution(r),
     }, { material: fromMat.id !== toMat.id ? { from: fromMat, to: toMat } : undefined, levelMs: this.dev.levelMs, materialMs: this.dev.materialMs, overdrive: result.odActive });
     if (lines === 0) {
@@ -911,12 +916,14 @@ export class App {
       setTimeout(() => { sfx.unlock(); haptic('unlock'); }, 600);
       this.tip('unlock', 'Unlocked materials stay yours. See Materials.', 4000);
     }
-    sfx.levelUp(); haptic('levelup');
+    // Build 17: the level-up is a moment: the ribbon, a fuller sting and a strong haptic (the board reward follows).
+    if (this.session.state.mode === 'classic') this.levelRibbon(r, newMaterial);
+    sfx.levelUp(!!r.milestone); haptic('levelup');
     if (r.levelEnergy > 0) setTimeout(() => sfx.recharge(), 420);
     if (newMaterial) { this.materialCss(newMaterial); setTimeout(() => sfx.materialSweep(), 320); track('material_tier_reached', { material: newMaterial.id, level: r.levelAfter }); }
     // Contextual teaching for the first level-up and the first material change.
     if (newMaterial && this.tip('material', `New material: ${newMaterial.name}. No matching needed.`, 2100)) return;
-    this.tip('levelup', 'Level up! Energy refills; pieces get tougher.', 1200);
+    this.tip('levelup', 'Level up! A free blast clears space and energy refills. Every 5th level clears more.', 1600);
   }
 
   /** Shows a one-time contextual tip (saved so it never repeats). Returns whether it showed. */
@@ -1453,6 +1460,7 @@ export class App {
     const L = this.view.layout;
     if (L) el.style.top = `${L.by + L.boardPx / 2}px`;
     $('affirmText').textContent = text;
+    $('affirmSub').hidden = true;
     el.className = 'affirm';
     void el.offsetWidth;
     el.className = `affirm on ${kind}`;
@@ -1460,6 +1468,30 @@ export class App {
     this.affirmTimer = window.setTimeout(() => { el.className = 'affirm'; }, 1450);
   }
   private affirmTimer = 0;
+
+  /**
+   * Build 17: the level-up ribbon. "LEVEL 6" across the middle of the board, with the new gem and its name when the
+   * material changes, or the level's title otherwise. Milestones (every fifth level) run longer and brighter.
+   */
+  private levelRibbon(r: MoveResult, newMaterial: MaterialDef | null) {
+    const el = $('affirm');
+    const L = this.view.layout;
+    if (L) el.style.top = `${L.by + L.boardPx / 2}px`;
+    $('affirmText').textContent = `LEVEL ${r.levelAfter}`;
+    const P = this.rules().progression;
+    const sub = newMaterial ? `NEW GEM · ${newMaterial.name.toUpperCase()}` : r.milestone ? `MILESTONE · ${levelTitle(P, r.levelAfter).toUpperCase()}` : levelTitle(P, r.levelAfter).toUpperCase();
+    $('affirmSubText').textContent = sub;
+    const gem = $<HTMLCanvasElement>('affirmGem');
+    gem.hidden = !newMaterial;
+    $('affirmSub').hidden = false;
+    el.className = 'affirm lvl';
+    // Painted before the sweep starts: the swatch sizes itself from its on-screen box, which the animation transforms.
+    if (newMaterial) paintMaterialSwatch(gem, newMaterial, false);
+    void el.offsetWidth;
+    el.className = `affirm on lvl${r.milestone ? ' milestone' : ''}`;
+    clearTimeout(this.affirmTimer);
+    this.affirmTimer = window.setTimeout(() => { el.className = 'affirm'; }, r.milestone ? 2350 : 1950);
+  }
 
   /** Restarts a short CSS highlight on an element (class removed and re-added). */
   private flash(id: string, cls: string) {

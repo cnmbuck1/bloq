@@ -16,6 +16,7 @@ import { resolvePulses, type PulseWave } from './pulse';
 import { Rng } from './rng';
 import { scoreMove, type ScoreBreakdown } from './scoring';
 import { levelForScore } from './progression';
+import { DEFAULT_LEVEL_REWARD, levelReward, milestoneCrossed } from './levelReward';
 
 export type GameMode = 'classic' | 'tutorial' | 'daily';
 
@@ -162,6 +163,18 @@ export interface MoveResult {
   /** Daily: placements used after this move, and whether the limit ended the challenge. */
   placementsUsed: number;
   limitReached: boolean;
+  /**
+   * Build 17 level-up reward (empty when no level was gained): the board after the move's own clears and before the
+   * reward, the burst centre and cells, the milestone lines, and the Overdrive charge the milestone added.
+   */
+  boardBeforeReward?: Board;
+  rewardCenter?: number;
+  rewardBurst?: number[];
+  rewardRows?: number[];
+  rewardCols?: number[];
+  rewardLineCells?: number[];
+  milestone?: boolean;
+  levelOd?: number;
 }
 
 export type MoveOutcome =
@@ -354,7 +367,7 @@ export function applyMove(state: GameState, slot: number, row: number, col: numb
   const pulse = resolvePulses(afterPlace, lines);
   const lineCount = rows.length + cols.length;
 
-  const board: Board = { size: afterPlace.size, cells: afterPlace.cells.slice() };
+  let board: Board = { size: afterPlace.size, cells: afterPlace.cells.slice() };
   for (const k of pulse.allCleared) board.cells[k] = null;
   // Perfect Board Clear: this placement's full resolution emptied the board (a fresh empty board never counts).
   const perfect = lineCount > 0 && board.cells.every((c) => !c);
@@ -397,11 +410,23 @@ export function applyMove(state: GameState, slot: number, row: number, col: numb
   }
   const levelEnergy = energyAfter - energy;
 
+  // Build 17: the level-up reward clears part of the board (no points; Pulse Blocks stay). Milestones add charge.
+  const lr = cfg.progression.levelReward ?? DEFAULT_LEVEL_REWARD;
+  const gainedLevel = levelAfter > levelBefore;
+  const milestone = gainedLevel && milestoneCrossed(levelBefore, levelAfter, lr.milestoneEvery);
+  const boardBeforeReward = board;
+  const reward = gainedLevel ? levelReward(board, { burst: lr.burst, milestone }) : null;
+  if (reward?.all.length) {
+    board = { size: board.size, cells: board.cells.slice() };
+    for (const k of reward.all) board.cells[k] = null;
+  }
+
   // Overdrive duration: the move fully resolves with its benefits, then the count drops (and may end).
   const odLeft = odActive ? odBefore.active - 1 : 0;
   const odEnded = odActive && odLeft === 0;
   const odScore = odActive ? odBefore.score + points.total : 0;
-  const od: OverdriveState = { charge: chargeAfter, active: odLeft, freeLeft: odLeft > 0 ? odBefore.freeLeft : 0, score: odLeft > 0 ? odScore : 0 };
+  const levelOd = milestone && cfg.overdrive.enabled && !odActive ? Math.min(100, chargeAfter + Math.max(0, lr.milestoneOd)) - chargeAfter : 0;
+  const od: OverdriveState = { charge: chargeAfter + levelOd, active: odLeft, freeLeft: odLeft > 0 ? odBefore.freeLeft : 0, score: odLeft > 0 ? odScore : 0 };
 
   let tray = state.tray.slice();
   tray[slot] = null;
@@ -458,9 +483,13 @@ export function applyMove(state: GameState, slot: number, row: number, col: numb
       waves: pulse.waves, chain: pulse.activated, points, combo, scoreBefore: state.score, scoreAfter: score,
       energyGained, energyAfterLines: energy, levelEnergy, energyAfter, levelBefore, levelAfter, newTray, gameOver: os.over,
       perfect, comboProtected, shieldRestored, shieldAfter: shield,
-      odGained, odChargeBefore: odBefore.charge, odChargeAfter: chargeAfter, odReady: odBefore.charge < 100 && chargeAfter >= 100,
+      odGained, odChargeBefore: odBefore.charge, odChargeAfter: chargeAfter + levelOd, odReady: odBefore.charge < 100 && chargeAfter + levelOd >= 100,
       odActive, odLeft, odEnded, odAvailable: os.odAvailable,
       placementsUsed: stats.moves, limitReached: os.limit,
+      ...(gainedLevel ? {
+        boardBeforeReward, rewardCenter: reward!.center, rewardBurst: reward!.burst, rewardRows: reward!.rows, rewardCols: reward!.cols,
+        rewardLineCells: reward!.lineCells, milestone, levelOd,
+      } : {}),
     },
   };
 }

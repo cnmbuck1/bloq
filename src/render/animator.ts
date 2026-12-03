@@ -35,6 +35,8 @@ export interface AnimationHooks {
   onOdMote?(): void;
   /** Build 3: every clear and chain has finished and the move gained one or more levels. */
   onLevelUp?(result: MoveResult): void;
+  /** Build 17: the level-up reward landed (the burst, then on milestones the row and column sweep). */
+  onReward?(result: MoveResult, kind: 'burst' | 'milestone'): void;
   onDone?(result: MoveResult): void;
 }
 
@@ -67,6 +69,8 @@ export class Animator {
   /** Build 6: Overdrive energy in flight, the charge it still owes the meter, and recent arrivals (meter flash). */
   motes: Mote[] = [];
   pendingOd = 0;
+  /** Build 17: milestone charge not yet launched (the meter excludes it until its motes fly). */
+  heldOd = 0;
   odArrivals: number[] = [];
   /** Build 6: soft light left in the cleared lines (fades after the shards), and the placement energy pulse. */
   afterglow: { cells: number[]; start: number; dur: number; strength: number; od: boolean } | null = null;
@@ -308,19 +312,31 @@ export class Animator {
     if (this.particles.length > 600) this.particles.splice(0, this.particles.length - 600);
   }
 
-  /** Ends the sequence at `end`, or first plays the level-up phase when this move gained a level. */
+  /**
+   * Ends the sequence at `end`, or first plays the level-up phase when this move gained a level.
+   * Build 17: the level-up is a moment. The frame turns gold, then a free Pulse blast lands on the most crowded 3x3
+   * (and on milestones the fullest row and column sweep away and gold charge flies into the Overdrive meter). The
+   * board shows the pre-reward blocks until the blast reaches them; placing or rotating meanwhile settles it at once.
+   */
   private finishWith(result: MoveResult, end: number, now: number, opts: PlayOptions) {
     const gained = (result.levelAfter ?? 1) > (result.levelBefore ?? 1);
     if (!gained) { this.at(end, () => this.complete()); return; }
     const k = this.reduced ? 0.6 : 1;
     const levelMs = (opts.levelMs ?? 950) * k, matMs = (opts.materialMs ?? 560) * k;
     const L0 = end;
+    const burst = result.rewardBurst ?? [], lineCells = result.rewardLineCells ?? [];
+    const hasReward = burst.length + lineCells.length > 0 && !!result.boardBeforeReward;
+    const n = result.boardAfterPlace.size;
+    const milestone = !!result.milestone;
+    // Milestone charge is held off the meter until its motes arrive.
+    this.heldOd = result.levelOd ?? 0;
     this.at(L0, () => {
-      this.celebrate = { start: L0, dur: levelMs * 0.95, gold: true };
+      this.celebrate = { start: L0, dur: (milestone ? 1.5 : 1.15) * levelMs, gold: true };
+      if (!this.reduced && !this.lowFx) this.flash = { start: L0, dur: 300, color: '#FFF3D1', amount: milestone ? 0.16 : 0.1 };
+      if (hasReward) { this.display = result.boardBeforeReward!; this.hidden = new Set(); }
       this.hooks.onLevelUp?.(result);
-      // Build 9: the move has fully resolved by now, so input is released here. The gold frame, energy sparks and
-      // material wave below keep playing as pure visuals; the next placement settles them at once.
-      queueMicrotask(() => { if (this.current === result) this.complete(); });
+      // Build 9: input stays live. With no reward to show, the move is complete now.
+      if (!hasReward) queueMicrotask(() => { if (this.current === result) this.complete(); });
       // Level-up energy: gold-and-cyan sparks from the top of the board into the meter.
       const lvlE = result.levelEnergy ?? 0;
       for (let i = 0; i < lvlE; i++) {
@@ -328,9 +344,59 @@ export class Animator {
       }
     });
     let done = L0 + levelMs;
+    let rewardEnd = L0;
+    if (hasReward) {
+      const b = result.boardBeforeReward!;
+      const center = result.rewardCenter ?? -1;
+      if (burst.length && center >= 0) {
+        const cr = Math.floor(center / n), cc = center % n;
+        const chargeAt = L0 + 180 * k, blastAt = L0 + 300 * k;
+        this.at(chargeAt, () => { this.glowCells = { cells: burst, start: chargeAt, dur: 160 * k, strength: 1.6 }; });
+        this.at(blastAt, () => {
+          this.shocks.push({ r: cr, c: cc, start: blastAt, dur: 380 * k, wave: 1 });
+          this.kill(burst, blastAt + 30 * k, 200 * k, b, chargeAt, 1.3);
+          if (!this.reduced) { this.burst(cr + 0.5, cc + 0.5, 22, 'gold', blastAt); this.shake = { start: blastAt, dur: 200, amp: 2.5 }; }
+          this.energyAt = blastAt; this.energyAmt = 0.7;
+          this.afterglow = { cells: burst, start: blastAt, dur: 420 * k, strength: 1.4, od: true };
+          this.hooks.onReward?.(result, 'burst');
+        });
+        rewardEnd = blastAt + 260 * k;
+      }
+      if (lineCells.length) {
+        const sweepAt = L0 + 560 * k, dur = 260 * k;
+        this.at(sweepAt, () => {
+          for (const r of result.rewardRows ?? []) this.sweeps.push({ kind: 'row', i: r, origin: (n - 1) / 2, start: sweepAt, dur, strength: 2 });
+          for (const c of result.rewardCols ?? []) this.sweeps.push({ kind: 'col', i: c, origin: (n - 1) / 2, start: sweepAt, dur, strength: 2 });
+          for (const r of result.rewardRows ?? []) for (const c of result.rewardCols ?? []) this.flares.push({ r, c, start: sweepAt + 60 * k, dur: 320 * k });
+          this.kill(lineCells, sweepAt + 90 * k, 200 * k, b, sweepAt, 1.5);
+          if (!this.reduced) this.shake = { start: sweepAt + 90 * k, dur: 240, amp: 3.5 };
+          if (!this.reduced && !this.lowFx) this.flash = { start: sweepAt + 90 * k, dur: 320, color: '#FFF3D1', amount: 0.14 };
+          this.hooks.onReward?.(result, 'milestone');
+        });
+        rewardEnd = sweepAt + 320 * k;
+      }
+      this.at(rewardEnd, () => { if (this.current === result) this.complete(); });
+    }
+    // Milestone Overdrive charge: gold motes from the cleared area into the meter.
+    const levelOd = result.levelOd ?? 0;
+    if (levelOd > 0) {
+      const odAt = L0 + (lineCells.length ? 700 : 420) * k;
+      this.at(odAt, () => {
+        const src = [...lineCells, ...burst];
+        const count = 10;
+        this.heldOd = 0;
+        this.pendingOd += levelOd;
+        for (let i = 0; i < count; i++) {
+          const kk = src.length ? src[Math.floor((i / count) * src.length)] : 27;
+          this.motes.push({ r: Math.floor(kk / n), c: kk % n, start: odAt + i * 26, dur: (this.reduced ? 260 : 480) + Math.random() * 120, share: levelOd / count, seed: Math.random() * 100, gold: true });
+        }
+      });
+      done = Math.max(done, odAt + 700);
+    }
     if (opts.material && opts.material.from.id !== opts.material.to.id) {
       const m = opts.material;
-      const ws = L0 + 320 * k;
+      // After the burst, so the new gems sweep across a board that just got some room.
+      const ws = Math.max(L0 + 320 * k, rewardEnd - 40 * k);
       this.at(ws, () => { this.materialWave = { from: m.from, to: m.to, start: ws, dur: matMs, or: 3.5, oc: 3.5 }; });
       done = Math.max(done, ws + matMs + 120 * k);
     }
@@ -377,7 +443,7 @@ export class Animator {
     for (const o of this.orbs) this.hooks.onEnergy?.(o.seg);
     this.orbs = [];
     this.pendingEnergy = 0;
-    this.motes = []; this.pendingOd = 0;
+    this.motes = []; this.pendingOd = 0; this.heldOd = 0;
     if (this.materialWave) { setMaterial(this.materialWave.to); this.materialWave = null; }
     this.complete();
   }

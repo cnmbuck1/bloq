@@ -1,6 +1,7 @@
 // All gameplay balancing lives here. The engine reads these values; nothing is hard-coded elsewhere.
 // Tune freely for playtesting: the engine and tests take a config object, so a test build can pass its own.
 
+import { DEFAULT_LEVEL_REWARD, type LevelRewardConfig } from './levelReward';
 import type { PieceCategory } from './pieces';
 
 export interface ScoringConfig {
@@ -94,6 +95,8 @@ export interface ProgressionConfig {
   beyondTitleOffset: number;
   /** Rotation Energy restored when a level is gained (once per move, however many levels). */
   levelUpEnergy: LevelUpEnergy;
+  /** Build 17: the level-up reward (burst, milestones). Missing = DEFAULT_LEVEL_REWARD. */
+  levelReward?: LevelRewardConfig;
 }
 
 export interface MaterialDef {
@@ -205,6 +208,7 @@ export const DEFAULT_CONFIG: GameConfig = {
     beyondTitle: 'Quantum Master',
     beyondTitleOffset: 9,
     levelUpEnergy: 'full',
+    levelReward: DEFAULT_LEVEL_REWARD,
   },
   difficulty: {
     bands: [

@@ -13,7 +13,8 @@ import { emptyStats, recordMove } from '../src/game/stats';
 import { SCENARIOS } from '../src/dev/scenarios';
 
 const P = DEFAULT_CONFIG.progression;
-const cfgWith = (levelUpEnergy: GameConfig['progression']['levelUpEnergy']): GameConfig => ({ ...DEFAULT_CONFIG, progression: { ...P, levelUpEnergy } });
+// Build 17: these tests isolate level-up energy, so the board reward is switched off here (tests/build17.test.ts covers it).
+const cfgWith = (levelUpEnergy: GameConfig['progression']['levelUpEnergy']): GameConfig => ({ ...DEFAULT_CONFIG, progression: { ...P, levelUpEnergy, levelReward: { burst: false, milestoneEvery: 0, milestoneOd: 0 } } });
 const scenario = (name: string): GameState => {
   const sc = SCENARIOS.find((s) => s.name === name);
   if (!sc) throw new Error(`missing ${name}`);
