@@ -18,6 +18,10 @@ export type AnalyticsEvent =
   | 'first_placement' | 'first_line' | 'first_pulse' | 'combo_protected' | 'overdrive_energy_earned' | 'overdrive_ready'
   | 'overdrive_activated' | 'overdrive_completed' | 'perfect_clear' | 'game_completed' | 'immediate_replay'
   | 'daily_started' | 'daily_completed' | 'daily_replayed' | 'leaderboard_viewed' | 'session_started'
+  // Build 16: ads and the Remove Ads purchase
+  | 'ad_rewarded_offered' | 'ad_rewarded_shown' | 'ad_rewarded_completed' | 'ad_rewarded_failed'
+  | 'ad_interstitial_shown' | 'ad_interstitial_skipped'
+  | 'iap_purchase_started' | 'iap_purchase_completed' | 'iap_purchase_failed' | 'iap_restore_completed' | 'consent_att_result'
   // Build 16 (Firebase)
   | 'tutorial_step' | 'streak_milestone';
 

@@ -34,6 +34,8 @@ export interface DailyRecords {
   freezes?: number;
   /** Build 15: missed days a Freeze covered (they keep a streak going but don't add to it). */
   frozen?: string[];
+  /** Build 16: missed days the player saved by watching a rewarded ad (also listed in frozen). */
+  rescued?: string[];
 }
 
 /** Build 15: a Streak Freeze is earned each time the current streak reaches a multiple of this. */
@@ -155,6 +157,36 @@ export function awardStreakFreeze(r: DailyRecords, current: number): { records: 
   const held = r.freezes ?? 0;
   if (current <= 0 || current % FREEZE_EVERY !== 0 || held >= FREEZE_MAX) return { records: r, awarded: false };
   return { records: { ...r, freezes: held + 1 }, awarded: true };
+}
+
+/** Build 16: a streak can be saved with a rewarded ad at most once in this many days. */
+export const RESCUE_EVERY_DAYS = 7;
+/** Build 16: smallest streak worth offering to save. */
+export const RESCUE_MIN_STREAK = 2;
+
+/**
+ * Build 16: a streak that just broke and can be saved by watching a rewarded ad. Only when exactly one day (yesterday)
+ * was missed, no Freeze covered it, the streak behind it is at least RESCUE_MIN_STREAK, and no ad rescue happened in the
+ * last RESCUE_EVERY_DAYS days. The offer lapses by itself at the next reset (the gap is then two days).
+ */
+export function rescuableStreak(r: DailyRecords, today: string): { day: string; streak: number } | null {
+  const yesterday = addDays(today, -1);
+  const frozen = new Set(r.frozen ?? []);
+  if (r.days[yesterday]?.completed || frozen.has(yesterday)) return null;
+  const before = addDays(today, -2);
+  if (!r.days[before]?.completed && !frozen.has(before)) return null;
+  const streak = streaks(r, yesterday).current;
+  if (streak < RESCUE_MIN_STREAK) return null;
+  const recent = (r.rescued ?? []).some((d) => d > addDays(today, -RESCUE_EVERY_DAYS - 1));
+  if (recent) return null;
+  return { day: yesterday, streak };
+}
+
+/** Build 16: covers the missed day like a Freeze (without spending one) after the rewarded ad paid out. */
+export function rescueStreak(r: DailyRecords, today: string): DailyRecords {
+  const offer = rescuableStreak(r, today);
+  if (!offer) return r;
+  return { ...r, frozen: [...(r.frozen ?? []), offer.day].slice(-60), rescued: [...(r.rescued ?? []), offer.day].slice(-30) };
 }
 
 export type CalendarState = 'completed' | 'frozen' | 'today' | 'missed' | 'future' | 'before';

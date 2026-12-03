@@ -23,7 +23,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [claude/project-thread-b1fop0, claude/project-thread-1crnqn, claude/project-thread-9le9cx, claude/project-thread-7fhsww]
+    branches: [claude/project-thread-b1fop0, claude/project-thread-1crnqn, claude/project-thread-9le9cx, claude/project-thread-7fhsww, claude/project-thread-xrr6nd]
 
 concurrency:
   group: testflight
