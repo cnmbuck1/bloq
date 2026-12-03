@@ -1,6 +1,7 @@
 // Build 4 Daily Challenge records: per-day best and first completed attempt, streaks and the calendar.
 // Pure functions; persistence is in platform/storage. Days are challenge ids (UTC dates, YYYY-MM-DD).
-// No penalties, no paid protection: a missed day simply ends the current streak.
+// No penalties, no paid protection. Build 15: Streak Freezes are earned by playing (one every few days in a row,
+// a few held at most) and are spent automatically to cover a missed day, so one busy day doesn't end a streak.
 
 import { addDays } from '../engine/daily';
 
@@ -29,7 +30,16 @@ export interface DailyRecords {
   days: Record<string, DailyDayRecord>;
   /** Run ids already recorded, so a restored or reopened result never counts twice. */
   recorded: string[];
+  /** Build 15: Streak Freezes held (0..FREEZE_MAX). */
+  freezes?: number;
+  /** Build 15: missed days a Freeze covered (they keep a streak going but don't add to it). */
+  frozen?: string[];
 }
+
+/** Build 15: a Streak Freeze is earned each time the current streak reaches a multiple of this. */
+export const FREEZE_EVERY = 5;
+/** Build 15: most Streak Freezes held at once. */
+export const FREEZE_MAX = 2;
 
 export const emptyDailyRecords = (): DailyRecords => ({ version: 1, days: {}, recorded: [] });
 
@@ -90,14 +100,22 @@ export interface StreakSummary {
 export function streaks(r: DailyRecords, today: string): StreakSummary {
   const done = Object.keys(r.days).filter((k) => r.days[k].completed).sort();
   const set = new Set(done);
+  const frozen = new Set(r.frozen ?? []);
   let current = 0;
+  // Frozen days bridge the streak without counting toward it.
   let d = set.has(today) ? today : addDays(today, -1);
-  while (set.has(d)) { current++; d = addDays(d, -1); }
+  while (set.has(d) || frozen.has(d)) { if (set.has(d)) current++; d = addDays(d, -1); }
   let longest = 0;
   let run = 0;
   let prev: string | null = null;
   for (const k of done) {
-    run = prev && addDays(prev, 1) === k ? run + 1 : 1;
+    let joined = false;
+    if (prev) {
+      let g = addDays(prev, 1);
+      while (g < k && frozen.has(g)) g = addDays(g, 1);
+      joined = g === k;
+    }
+    run = joined ? run + 1 : 1;
     longest = Math.max(longest, run);
     prev = k;
   }
@@ -109,7 +127,37 @@ export function streaks(r: DailyRecords, today: string): StreakSummary {
   };
 }
 
-export type CalendarState = 'completed' | 'today' | 'missed' | 'future' | 'before';
+/**
+ * Build 15: spends Streak Freezes on missed days. If the days since the last completed (or already frozen) day,
+ * up to yesterday, are all missed, there is a streak behind them, and enough Freezes are held, each missed day is
+ * covered by one Freeze. Otherwise nothing changes (the streak is over and the Freezes are kept for the next one).
+ * Idempotent: once covered, the gap is gone.
+ */
+export function applyStreakFreezes(r: DailyRecords, today: string): { records: DailyRecords; used: string[] } {
+  const held = r.freezes ?? 0;
+  if (held <= 0) return { records: r, used: [] };
+  const frozen = new Set(r.frozen ?? []);
+  const kept = (d: string) => !!r.days[d]?.completed || frozen.has(d);
+  const gap: string[] = [];
+  let d = addDays(today, -1);
+  while (!kept(d) && gap.length <= held) { gap.push(d); d = addDays(d, -1); }
+  // Nothing missed, more missed days than Freezes, or no completed day behind the gap (no streak to save).
+  if (!gap.length || gap.length > held || !r.days[d]?.completed && !frozen.has(d)) return { records: r, used: [] };
+  const used = gap.reverse();
+  return { records: { ...r, freezes: held - used.length, frozen: [...(r.frozen ?? []), ...used].slice(-60) }, used };
+}
+
+/**
+ * Build 15: called once when a day's challenge is completed for the first time, with the streak that completion
+ * made. Every FREEZE_EVERY days in a row earns a Freeze, up to FREEZE_MAX held.
+ */
+export function awardStreakFreeze(r: DailyRecords, current: number): { records: DailyRecords; awarded: boolean } {
+  const held = r.freezes ?? 0;
+  if (current <= 0 || current % FREEZE_EVERY !== 0 || held >= FREEZE_MAX) return { records: r, awarded: false };
+  return { records: { ...r, freezes: held + 1 }, awarded: true };
+}
+
+export type CalendarState = 'completed' | 'frozen' | 'today' | 'missed' | 'future' | 'before';
 
 export interface CalendarDay { id: string; day: number; state: CalendarState }
 
@@ -122,7 +170,7 @@ export function monthCalendar(r: DailyRecords, today: string, year: number, mont
   for (let i = 1; i <= count; i++) {
     const id = `${year}-${String(month).padStart(2, '0')}-${String(i).padStart(2, '0')}`;
     const rec = r.days[id];
-    const state: CalendarState = rec?.completed ? 'completed' : id === today ? 'today' : id > today ? 'future' : id < first ? 'before' : 'missed';
+    const state: CalendarState = rec?.completed ? 'completed' : r.frozen?.includes(id) ? 'frozen' : id === today ? 'today' : id > today ? 'future' : id < first ? 'before' : 'missed';
     days.push({ id, day: i, state });
   }
   return { leading, days };
@@ -143,7 +191,7 @@ export function weekStrip(r: DailyRecords, today: string): WeekDay[] {
   for (let i = 0; i < 7; i++) {
     const dt = new Date(t + (i - dow) * 86_400_000);
     const id = dt.toISOString().slice(0, 10);
-    const state: CalendarState = r.days[id]?.completed ? 'completed' : id === today ? 'today' : id > today ? 'future' : id < first ? 'before' : 'missed';
+    const state: CalendarState = r.days[id]?.completed ? 'completed' : r.frozen?.includes(id) ? 'frozen' : id === today ? 'today' : id > today ? 'future' : id < first ? 'before' : 'missed';
     out.push({ id, day: dt.getUTCDate(), state, dow: i, isToday: id === today });
   }
   return out;
@@ -173,7 +221,7 @@ export function recordsByLabel(r: DailyRecords, shift: number): DailyRecords {
   if (!shift) return r;
   const days: Record<string, DailyDayRecord> = {};
   for (const [id, v] of Object.entries(r.days)) days[addDays(id, shift)] = v;
-  return { ...r, days };
+  return { ...r, days, frozen: (r.frozen ?? []).map((id) => addDays(id, shift)) };
 }
 
 /** A local calendar date as YYYY-MM-DD. */

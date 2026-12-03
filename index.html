@@ -177,6 +177,7 @@
           <div><dt>Streak</dt><dd id="drStreak" class="gold">0</dd></div>
           <div><dt>Rank</dt><dd id="drRank">–</dd></div>
         </dl>
+        <p class="dr-reward" id="drReward" hidden></p>
         <p class="res-next" id="drNext"></p>
         <button class="btn btn-primary btn-xl" id="btnDailyAgain" data-focus>PLAY AGAIN</button>
         <div class="row three">
@@ -203,6 +204,7 @@
         <button class="btn btn-gold" id="btnDailyStart" data-focus>START CHALLENGE</button>
         <div class="dl-stats" id="dhStats"></div>
         <div class="dl-week" id="dhWeek" role="list" aria-label="This week"></div>
+        <p class="dl-goal" id="dhGoal"></p>
         <button class="dl-link" id="btnDailyHistory">View Full Calendar <span aria-hidden="true">›</span></button>
         <p class="dl-next" id="dhNext"></p>
       </div>
@@ -220,7 +222,7 @@
           <div class="cal" aria-label="Daily Challenge calendar">
             <div class="cal-head"><button class="cal-nav" id="calPrev" aria-label="Previous month">‹</button><span id="calMonth"></span><button class="cal-nav" id="calNext" aria-label="Next month">›</button></div>
             <div class="cal-grid" id="calGrid"></div>
-            <div class="cal-key"><span><i class="k-done">✓</i>Completed</span><span><i class="k-today">●</i>Current</span><span><i class="k-missed">–</i>Missed</span></div>
+            <div class="cal-key"><span><i class="k-done">✓</i>Completed</span><span><i class="k-today">●</i>Current</span><span><i class="k-missed">–</i>Missed</span><span><i class="k-frozen"></i>Freeze</span></div>
           </div>
           <h3 class="dh-sub">Personal records</h3>
           <ol class="dh-records" id="dhRecords"></ol>

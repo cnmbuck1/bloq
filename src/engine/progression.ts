@@ -1,7 +1,7 @@
 // Build 3 level progression: score thresholds, titles, progress, materials and difficulty bands.
 // Pure functions over the config; nothing here knows about rendering.
 
-import type { DifficultyBand, GameConfig, MaterialDef, ProgressionConfig } from './config';
+import { levelMaterials, type DifficultyBand, type GameConfig, type MaterialDef, type ProgressionConfig } from './config';
 
 /** Cumulative score needed to reach `level` (level 1 = 0). Endless: past the table each gap grows by extraGapStep. */
 export function levelThreshold(p: ProgressionConfig, level: number): number {
@@ -57,14 +57,15 @@ export function levelProgress(p: ProgressionConfig, score: number): LevelProgres
 
 /** The material progressive mode shows at a level (the last one whose minLevel has been reached). */
 export function materialForLevel(materials: readonly MaterialDef[], level: number): MaterialDef {
-  let m = materials[0];
-  for (const x of materials) if (level >= x.minLevel) m = x;
+  const ms = levelMaterials(materials);
+  let m = ms[0];
+  for (const x of ms) if (level >= x.minLevel) m = x;
   return m;
 }
 
 /** Materials permanently unlocked by having reached `highestLevel`. */
 export function materialsUnlockedAt(materials: readonly MaterialDef[], highestLevel: number): string[] {
-  return materials.filter((m) => highestLevel >= m.minLevel).map((m) => m.id);
+  return levelMaterials(materials).filter((m) => highestLevel >= m.minLevel).map((m) => m.id);
 }
 
 /** The piece-size mix for a level (capped at difficulty.maxLevel). */

@@ -104,7 +104,15 @@ export interface MaterialDef {
   shadow: string;
   /** Progressive mode uses this material from this level; reaching it also unlocks it for good. */
   minLevel: number;
+  /**
+   * Build 15: a Daily streak reward instead of a level material. Unlocked by completing the Daily Challenge this
+   * many days in a row; never used by progressive mode (choose it in Materials). minLevel is ignored.
+   */
+  streakDays?: number;
 }
+
+/** Build 15: the materials that follow the level (everything except streak rewards). */
+export const levelMaterials = (ms: readonly MaterialDef[]): MaterialDef[] => ms.filter((m) => !m.streakDays);
 
 export interface GenerationConfig {
   /** Chance that a generated piece contains one Pulse Block (0..1). */
@@ -217,6 +225,9 @@ export const DEFAULT_CONFIG: GameConfig = {
     { id: 'amber', name: 'Solar Amber', color: '#E6A32D', highlight: '#FFDE96', shadow: '#6A420C', minLevel: 7 },
     { id: 'crimson', name: 'Crimson', color: '#E34268', highlight: '#FFA6BA', shadow: '#681127', minLevel: 9 },
     { id: 'platinum', name: 'Quantum Platinum', color: '#C3D5E5', highlight: '#FFFFFF', shadow: '#4F6273', minLevel: 11 },
+    // Build 15: Daily streak rewards.
+    { id: 'sapphire', name: 'Royal Sapphire', color: '#2F6BFF', highlight: '#A9C4FF', shadow: '#0D2466', minLevel: 99, streakDays: 7 },
+    { id: 'topaz', name: 'Golden Topaz', color: '#F2B630', highlight: '#FFE7A3', shadow: '#6E4A06', minLevel: 99, streakDays: 30 },
   ],
   ruleset: CURRENT_RULESET,
   combo: { protection: 1 },

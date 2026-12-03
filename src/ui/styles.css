@@ -704,3 +704,23 @@ button { font: inherit; color: inherit; }
 @keyframes resIn { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: none; } }
 .reduced .res-unlock, .reduced .res-achv { animation: none; }
 .ach .st small { display: block; font-size: 9px; font-weight: 700; color: var(--dim); letter-spacing: 0.02em; }
+
+/* Build 15: Streak Freezes (icy blue) and streak rewards. */
+:root { --ice: #8FD3FF; }
+svg.fz { vertical-align: -0.14em; margin-right: 2px; }
+.toast.freeze { border-color: rgba(143,211,255,0.6); color: var(--ice); }
+.dl-stat.freeze b { color: var(--ice); display: inline-flex; align-items: center; justify-content: center; gap: 2px; }
+.dl-stat.freeze b svg.fz { width: 0.8em; height: 0.8em; }
+.dl-goal { flex: none; margin: 0; font-size: 12.5px; color: var(--dim); text-align: center; }
+.dl-goal b { color: var(--gold); }
+.dl-goal svg.fz, .mc-sub svg.fz { color: var(--ice); }
+.wk.frozen .wk-dot { background: linear-gradient(180deg, #CDEBFF, #6FB8E8); color: #08263C; }
+.wk.frozen .wk-num { opacity: 0.85; }
+.wk-fz { color: #08263C; }
+.cal-grid .d.frozen { background: linear-gradient(180deg, #CDEBFF, #6FB8E8); color: #08263C; position: relative; }
+.cal-grid .d.frozen svg.fz { position: absolute; right: 2px; top: 2px; width: 8px; height: 8px; margin: 0; }
+.k-frozen { background: linear-gradient(180deg, #CDEBFF, #6FB8E8); }
+.dr-reward { margin: 2px 0 0; font-size: 13px; line-height: 1.5; color: var(--dim); }
+.dr-reward b { color: var(--gold); }
+.dr-reward.won { color: var(--text); padding: 8px 12px; border-radius: 12px; background: rgba(230,196,126,0.1); border: 1px solid rgba(230,196,126,0.35); }
+.dr-reward svg.fz { color: var(--ice); }

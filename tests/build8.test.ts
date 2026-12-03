@@ -6,7 +6,8 @@ import { GEM_FOR_MATERIAL, GEM_NAMES, GEM_SPAN, gemFor } from '../src/render/gem
 describe('Build 8 gemstone assets', () => {
   it('every material has its own gemstone (materials, names and unlock levels are unchanged)', () => {
     const ids = DEFAULT_CONFIG.materials.map((m) => m.id);
-    expect(ids).toEqual(['magenta', 'violet', 'emerald', 'amber', 'crimson', 'platinum']);
+    // Build 15 adds two Daily streak rewards after the six level materials.
+    expect(ids).toEqual(['magenta', 'violet', 'emerald', 'amber', 'crimson', 'platinum', 'sapphire', 'topaz']);
     const gems = ids.map(gemFor);
     expect(new Set(gems).size).toBe(ids.length);
     for (const g of gems) expect(GEM_NAMES[g]).toBeTruthy();
