@@ -98,6 +98,8 @@ export interface GameState {
   dev?: boolean;
   /** Build 15: a new player's Classic game (they have never used Overdrive): FIRST_RUN_ASSIST applies until they do. */
   firstRun?: boolean;
+  /** Build 16: the player already used their one Continue (rewarded ad) in this game. */
+  continued?: boolean;
 }
 
 /**
@@ -465,3 +467,41 @@ export function applyMove(state: GameState, slot: number, row: number, col: numb
 
 /** True when any remaining piece fits somewhere as it is (no rotation). */
 export const anyFitsNow = (s: Pick<GameState, 'board' | 'tray'>) => s.tray.some((p) => p && fitsAnywhere(s.board, shapeOf(p)));
+
+/**
+ * Build 16: Continue after a rewarded ad (Classic only, once per game). Clears the CONTINUE_LINES fullest rows and
+ * columns (more if the board would still be stuck), deals a fresh tray and resets the combo. Cleared blocks score
+ * nothing and Pulses in them do not fire, so a Continue never adds points by itself.
+ */
+export const CONTINUE_LINES = 2;
+
+export function canContinue(state: GameState): boolean {
+  return state.over && state.mode === 'classic' && !state.continued && !state.daily;
+}
+
+export function continueGame(state: GameState, cfg: GameConfig = DEFAULT_CONFIG): { state: GameState; cleared: number[] } | null {
+  if (!canContinue(state)) return null;
+  const rules = rulesFor(cfg, state);
+  const n = state.board.size;
+  const cells = [...state.board.cells];
+  const cleared = new Set<number>();
+  const fill = (line: number[]) => line.filter((i) => cells[i]).length;
+  const rows = Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => r * n + c));
+  const cols = Array.from({ length: n }, (_, c) => Array.from({ length: n }, (_, r) => r * n + c));
+  const clearFullest = (lines: number[][]) => {
+    const best = [...lines].sort((a, b) => fill(b) - fill(a))[0];
+    for (const i of best) if (cells[i]) { cells[i] = null; cleared.add(i); }
+  };
+  const rng = new Rng(state.rngState);
+  let next: GameState = state;
+  for (let round = 0; round < n; round++) {
+    const k = round === 0 ? CONTINUE_LINES : 1;
+    for (let i = 0; i < k; i++) { clearFullest(rows); clearFullest(cols); }
+    const board = { size: n, cells: [...cells] };
+    const gen = generateTray(rules, board, rng, { score: state.score, level: state.level, recent: state.recent, pulseChance: state.pulseChance, energy: state.energy });
+    next = { ...state, board, tray: gen.tray, recent: gen.recent, rngState: rng.state, combo: 0, shield: 0, over: false, continued: true };
+    next.over = stateIsOver(next, rules);
+    if (!next.over) break;
+  }
+  return { state: next, cleared: [...cleared].sort((a, b) => a - b) };
+}

@@ -131,6 +131,26 @@
       </div>
     </div>
 
+    <div class="overlay" id="continueOffer" hidden role="alertdialog" aria-modal="true" aria-labelledby="coTitle" aria-describedby="coText">
+      <div class="sheet confirm ad-offer">
+        <p class="res-kicker">NO MOVES LEFT</p>
+        <h2 id="coTitle">Keep this run going?</h2>
+        <p class="cn-text" id="coText">Watch a short video to clear space on the board and continue. Your score <b id="coScore">0</b> carries on. One continue per game.</p>
+        <button class="btn btn-gold" id="btnCoWatch" data-focus><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg> WATCH TO CONTINUE</button>
+        <button class="btn btn-ghost" id="btnCoSkip">No thanks</button>
+      </div>
+    </div>
+
+    <div class="overlay" id="streakRescue" hidden role="alertdialog" aria-modal="true" aria-labelledby="srTitle" aria-describedby="srText">
+      <div class="sheet confirm ad-offer">
+        <p class="res-kicker">STREAK ENDED</p>
+        <h2 id="srTitle">Save your streak?</h2>
+        <p class="cn-text" id="srText"></p>
+        <button class="btn btn-gold" id="btnSrWatch" data-focus><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg> WATCH TO SAVE IT</button>
+        <button class="btn btn-ghost" id="btnSrSkip">Not now</button>
+      </div>
+    </div>
+
     <div class="overlay" id="results" hidden role="dialog" aria-modal="true" aria-label="Game over">
       <div class="sheet results">
         <p class="res-kicker" id="resKicker">GAME OVER</p>
@@ -205,6 +225,7 @@
         <div class="dl-stats" id="dhStats"></div>
         <div class="dl-week" id="dhWeek" role="list" aria-label="This week"></div>
         <p class="dl-goal" id="dhGoal"></p>
+        <button class="dl-rescue" id="btnDhRescue" hidden></button>
         <button class="dl-link" id="btnDailyHistory">View Full Calendar <span aria-hidden="true">›</span></button>
         <p class="dl-next" id="dhNext"></p>
       </div>
@@ -314,6 +335,15 @@
         <label class="toggle"><span>Reduced motion</span><input type="checkbox" id="setMotion" /><i></i></label>
         <label class="toggle"><span>Reduced effects</span><input type="checkbox" id="setEffects" /><i></i></label>
         <label class="toggle"><span>High contrast</span><input type="checkbox" id="setContrast" /><i></i></label>
+        <div class="store-box" id="storeBox" hidden>
+          <h3>Ads</h3>
+          <button class="btn btn-secondary" id="btnRemoveAds">Remove Ads</button>
+          <p class="store-note" id="storeNote">One purchase removes the ads between games. Optional videos for a Continue or a streak save stay available.</p>
+          <div class="row">
+            <button class="btn btn-ghost" id="btnRestore">Restore Purchases</button>
+            <button class="btn btn-ghost" id="btnAdPrivacy" hidden>Ad Privacy</button>
+          </div>
+        </div>
         <div class="dev" id="devSection" hidden>
           <h3>Developer</h3>
           <label class="field"><span>Rotation mode</span><select id="devRotMode"><option value="energy">Energy-based</option><option value="unlimited">Unlimited</option><option value="none">No rotation</option></select></label>

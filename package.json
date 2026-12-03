@@ -17,6 +17,7 @@
     "simulate": "SIM=1 vitest run tools/simulate.spec.ts"
   },
   "dependencies": {
+    "@capacitor-community/admob": "8.5.1",
     "@capacitor/core": "^8.6.0",
     "@capacitor/filesystem": "^8.1.5",
     "@capacitor/haptics": "^8.0.2",

@@ -14,6 +14,8 @@ export const KEYS = {
   dailyRun: 'bloq.daily.run',
   dailyRecords: 'bloq.daily.records',
   gcQueue: 'bloq.gc.pending',
+  // Build 16
+  ads: 'bloq.ads',
 } as const;
 
 export function load(key: string): string | null {

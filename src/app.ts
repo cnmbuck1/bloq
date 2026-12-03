@@ -4,7 +4,7 @@
 import { drawOrbIcon } from './brand/cnmbuck-orb';
 import { DEFAULT_CONFIG, levelMaterials, type GameConfig, type LevelUpEnergy, type MaterialDef, type OverdriveRotation, type RotationMode } from './engine/config';
 import { levelForScore, levelProgress, levelThreshold, levelTitle } from './engine/progression';
-import { effectiveRotation, newGame, overState, rulesFor, stateIsOver, type GameState, type MoveResult } from './engine/game';
+import { canContinue, continueGame, effectiveRotation, newGame, overState, rulesFor, stateIsOver, type GameState, type MoveResult } from './engine/game';
 import { inspectSave, serializeGame, type SaveData } from './engine/save';
 import { addDays, challengeId, dailyChallenge, dailyGame, generateChallenge, msUntilNextChallenge, validateChallenge } from './engine/daily';
 import { rotationCost } from './engine/rotation';
@@ -20,13 +20,16 @@ import {
   recordSessionGames, syncDaily, type LifetimeStats, type RecordContext,
 } from './game/stats';
 import {
-  FREEZE_EVERY, FREEZE_MAX, applyStreakFreezes, awardStreakFreeze,
+  FREEZE_EVERY, FREEZE_MAX, applyStreakFreezes, awardStreakFreeze, rescuableStreak, rescueStreak,
   monthCalendar, parseDailyRecords, recordDailyResult, recordDailyStart, streaks, weekStrip, bestDays, labelShift, recordsByLabel, localDateId, type DailyRecords,
 } from './game/dailyRecords';
 import {
   LEADERBOARDS, flushQueue, gameCenterSupported, loadBoard, openDashboard, pruneExpired, queueSubmission, type LeaderboardKey, type PendingSubmission,
 } from './platform/gameCenter';
 import { TUTORIAL_STEPS, tutorialState } from './game/tutorial';
+import { AD_RULES, gameFinished, interstitialDecision, interstitialShown, parseAdState, rewardedWatched, startSession, type AdState } from './game/adPolicy';
+import { adShowing, adsSupported, prepareAds, privacyOptionsAvailable, rewardedReady, setAdHooks, showInterstitial, showPrivacyOptions, showRewarded } from './platform/ads';
+import { adsRemoved, buyRemoveAds, initStore, onPurchasesChanged, removeAdsPrice, restorePurchases, storeSupported } from './platform/store';
 import { exportAnalytics, flushAnalytics, track } from './platform/analytics';
 import { haptic, setHapticIntensity, setHapticsEnabled, type HapticIntensity } from './platform/haptics';
 import { music, setMusicEnabled, setMusicVolume, setSfxVolume, setSoundEnabled, sfx, suspendAudio, unlockAudio } from './platform/audio';
@@ -91,7 +94,7 @@ const defaultDev = (): DevConfig => ({
 });
 
 type ScreenId = 'splash' | 'home' | 'game';
-type OverlayId = 'pause' | 'confirmNew' | 'results' | 'stats' | 'how' | 'settings' | 'materials' | 'dailyResults' | 'dailyHub' | 'dailyHistory' | 'rankings';
+type OverlayId = 'continueOffer' | 'streakRescue' | 'pause' | 'confirmNew' | 'results' | 'stats' | 'how' | 'settings' | 'materials' | 'dailyResults' | 'dailyHub' | 'dailyHistory' | 'rankings';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 /** A challenge id as a friendly date ("27 November 2026"); it is a UTC date, shown as such. */
 const dayLabel = (id: string, year = true) => { const [y, m, d] = id.split('-').map(Number); return `${d} ${MONTHS[m - 1]}${year ? ` ${y}` : ''}`; };
@@ -139,6 +142,11 @@ export class App {
   /** Firsts in this game, for time-to-first analytics. */
   private firsts = { line: false, pulse: false, od: false };
   private lastEndAt = 0;
+  /** Build 16: ad pacing (sessions, games since the last interstitial). */
+  private ads: AdState = parseAdState(load(KEYS.ads));
+  private hiddenAt = 0;
+  /** Build 16: the streak-rescue offer pops up by itself at most once per challenge day. */
+  private rescuePrompted = '';
 
   private tutorialIndex = -1;
   private editMode = false;
@@ -183,6 +191,7 @@ export class App {
     this.applySettings();
     this.bindUi();
     this.lifecycle();
+    this.setupAds();
     track('game_launched');
     track('session_started', { games: this.stats.gamesPlayed, days: this.stats.days.length, firstDay: this.stats.days[0] ?? '' });
     this.checkSave();
@@ -280,6 +289,9 @@ export class App {
     $('btnDaily').classList.toggle('done', !!day?.completed);
     this.applyMaterial(s.highestLevel);
     this.flushGameCenter();
+    // Build 16
+    this.maybePrepareAds();
+    setTimeout(() => this.maybeOfferRescue(), 900);
   }
 
   /**
@@ -464,6 +476,9 @@ export class App {
     $('dhStats').innerHTML = stat(`${st.current}`, 'day streak', 'streak')
       + stat(`${FREEZE_SVG}${held}`, held === 1 ? 'streak freeze' : 'streak freezes', 'freeze') + stat(best ? fmt(best) : '–', 'best daily');
     $('dhGoal').innerHTML = this.streakGoal(st.current);
+    this.renderRescue();
+    // Build 16: while a broken streak can be saved, that offer takes the goal line's place.
+    $('dhGoal').hidden = !$('btnDhRescue').hidden;
     const DOW = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     // Build 10: each box shows its local date; a completed day shows the date and a check; the current challenge
     // keeps its own outline. Boxes are local dates, each standing for the shared challenge that starts on it.
@@ -960,8 +975,15 @@ export class App {
 
   /** The game ended (no legal move, or the Daily placement limit). */
   private endGame() {
+    // Build 16: a Classic run that ran out of moves may continue once after a rewarded ad (the player's choice).
+    if (canContinue(this.session.state) && adsSupported()) { void this.offerContinue(); return; }
+    this.finishGame();
+  }
+
+  private finishGame() {
     const st = this.session.state;
     this.gamesThisSession++;
+    this.saveAds(gameFinished(this.ads));
     this.stats = recordSessionGames(recordGameEnd(addPlayTime(this.stats, this.unbankedMs), st.score, this.recordCtx(st)), this.gamesThisSession);
     this.unbankedMs = 0;
     store(KEYS.stats, JSON.stringify(this.stats));
@@ -1581,6 +1603,164 @@ export class App {
     if (keepGoing) this.raf = requestAnimationFrame(this.frame);
   };
 
+  // ---------------------------------------------------------------- Build 16: ads and Remove Ads
+
+  private saveAds(next: AdState) { this.ads = next; store(KEYS.ads, JSON.stringify(next)); }
+
+  private setupAds() {
+    this.saveAds(startSession(this.ads));
+    setAdHooks(() => { suspendAudio(); this.view.animator.finish(); }, () => { if (this.settings.sound || this.settings.music) unlockAudio(); this.wake(); });
+    onPurchasesChanged(() => { this.renderStore(); });
+    void initStore();
+    // Consent (Google's form where required, then Apple's tracking prompt) waits until the player has finished a
+    // game, so a brand-new player goes straight from launch into play. From then on it runs once, on the home screen.
+    if (this.stats.gamesPlayed >= 1) setTimeout(() => void prepareAds(), 2500);
+  }
+
+  /** Home screen after a finished game: the first moment consent may be asked (once; later calls are no-ops). */
+  private maybePrepareAds() {
+    if (this.stats.gamesPlayed >= 1 && adsSupported()) setTimeout(() => void prepareAds(), 600);
+  }
+
+  private async offerContinue() {
+    const st = this.session.state;
+    // Only offer what can actually play: a loaded ad (or one that loads within a moment).
+    if (!(await rewardedReady(1500)) || this.session.state !== st) { if (this.session.state === st) this.finishGame(); return; }
+    $('coScore').textContent = fmt(st.score);
+    track('ad_rewarded_offered', { placement: 'continue', score: st.score, level: st.level ?? 1 });
+    this.openOverlay('continueOffer');
+  }
+
+  private async acceptContinue() {
+    const btn = $<HTMLButtonElement>('btnCoWatch');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const earned = await showRewarded('continue');
+    btn.disabled = false;
+    this.closeOverlay();
+    const out = earned ? continueGame(this.session.state, this.cfg) : null;
+    if (!out) { if (!earned) this.toast('No reward this time. Here are your results.'); this.finishGame(); return; }
+    this.saveAds(rewardedWatched(this.ads, Date.now()));
+    this.session.state = out.state;
+    this.view.odAvailable = overState(out.state, this.cfg).odAvailable;
+    this.view.fade = 0;
+    this.persist();
+    this.updateHud(true); this.updateOverdriveHud(); this.refreshRotateButtons();
+    sfx.select(); haptic('clear');
+    this.callout('CONTINUE', 'od', 1400);
+    this.wake();
+  }
+
+  private declineContinue() {
+    track('ad_rewarded_failed', { placement: 'continue', reason: 'declined' });
+    this.closeOverlay();
+    this.finishGame();
+  }
+
+  /** A just-broken streak that a rewarded ad can still save today (null when there is none, or no ads). */
+  private rescueOffer() {
+    if (!adsSupported()) return null;
+    return rescuableStreak(this.daily, this.today());
+  }
+
+  private renderRescue() {
+    const offer = this.rescueOffer();
+    const btn = $('btnDhRescue');
+    btn.hidden = !offer;
+    if (offer) btn.innerHTML = `Missed yesterday · <b>Watch a video to save your ${offer.streak}-day streak</b>`;
+  }
+
+  /** Home: offers the streak save once per challenge day, by itself, when nothing else is on screen. */
+  private maybeOfferRescue() {
+    const offer = this.rescueOffer();
+    const id = this.today();
+    if (!offer || this.rescuePrompted === id || this.overlay || this.screen !== 'home') return;
+    this.rescuePrompted = id;
+    this.openRescue();
+  }
+
+  private openRescue() {
+    const offer = this.rescueOffer();
+    if (!offer) return;
+    $('srText').innerHTML = `You missed yesterday&rsquo;s challenge, so your <b>${offer.streak}-day streak</b> ended. Watch a short video to keep it going.`;
+    track('ad_rewarded_offered', { placement: 'streak', streak: offer.streak });
+    this.openOverlay('streakRescue');
+  }
+
+  private async acceptRescue() {
+    const btn = $<HTMLButtonElement>('btnSrWatch');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const offer = this.rescueOffer();
+    const earned = offer ? await showRewarded('streak') : false;
+    btn.disabled = false;
+    this.closeOverlay();
+    if (earned) {
+      this.daily = rescueStreak(this.daily, this.today());
+      store(KEYS.dailyRecords, JSON.stringify(this.daily));
+      this.saveAds(rewardedWatched(this.ads, Date.now()));
+      sfx.select(); haptic('record');
+      this.toast(`Streak saved! You're on ${streaks(this.daily, this.today()).current} days.`, 'freeze');
+    } else {
+      this.toast('No reward this time. You can try again from the Daily Challenge today.');
+    }
+    if (this.screen === 'home') this.refreshHome();
+    if (this.overlay === 'dailyHub' || $('dailyHub').hidden === false) this.renderDailyHub();
+  }
+
+  /**
+   * Leaving a results screen: shows an interstitial first when the pacing rules allow it (never in the first few
+   * sessions, never after Remove Ads), then carries on.
+   */
+  private async betweenGames(next: () => void) {
+    const d = interstitialDecision(this.ads, Date.now(), adsRemoved());
+    if (d.show) {
+      if (await showInterstitial('results')) this.saveAds(interstitialShown(this.ads, Date.now()));
+    } else if (d.reason !== 'ads_removed' && d.reason !== 'games') {
+      track('ad_interstitial_skipped', { reason: d.reason });
+    }
+    next();
+  }
+
+  private async renderStore() {
+    const box = $('storeBox');
+    box.hidden = !storeSupported();
+    if (box.hidden) return;
+    const btn = $<HTMLButtonElement>('btnRemoveAds');
+    $('btnAdPrivacy').hidden = !privacyOptionsAvailable();
+    if (adsRemoved()) {
+      btn.textContent = 'Ads Removed ✓'; btn.disabled = true; btn.classList.add('owned');
+      $('storeNote').textContent = 'Thanks for supporting BLOQ! There are no ads between games. Optional videos for a Continue or a streak save stay available.';
+      return;
+    }
+    btn.classList.remove('owned'); btn.disabled = false;
+    btn.textContent = 'Remove Ads';
+    const price = await removeAdsPrice();
+    if (!adsRemoved()) btn.textContent = price ? `Remove Ads · ${price}` : 'Remove Ads';
+  }
+
+  private async buyRemoveAds() {
+    const btn = $<HTMLButtonElement>('btnRemoveAds');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const r = await buyRemoveAds();
+    btn.disabled = false;
+    if (r === 'purchased') { haptic('record'); this.toast('Ads removed. Thank you for supporting BLOQ!'); }
+    else if (r === 'pending') this.toast('Purchase pending approval. Ads will go away once it completes.');
+    else if (r === 'failed') this.toast('The purchase could not be completed. Please try again later.');
+    void this.renderStore();
+  }
+
+  private async restore() {
+    const btn = $<HTMLButtonElement>('btnRestore');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    const owned = await restorePurchases();
+    btn.disabled = false;
+    this.toast(owned ? 'Purchases restored. Ads are removed.' : 'No previous purchases found for this Apple ID.');
+    void this.renderStore();
+  }
+
   // ---------------------------------------------------------------- settings
 
   private applySettings() {
@@ -2048,11 +2228,11 @@ export class App {
     on('calPrev', () => this.shiftMonth(-1));
     on('calNext', () => this.shiftMonth(1));
     on('btnOverdrive', () => this.activateOverdrive());
-    on('btnResDaily', () => { this.closeOverlay(); this.show('home'); this.openDailyHub(); });
-    on('btnDailyAgain', () => { this.closeOverlay(); this.startDaily(); });
+    on('btnResDaily', () => { this.closeOverlay(); void this.betweenGames(() => { this.show('home'); this.openDailyHub(); }); });
+    on('btnDailyAgain', () => { this.closeOverlay(); void this.betweenGames(() => this.startDaily()); });
     on('btnDrRank', () => { this.overlayReturn = 'dailyResults'; this.openRankings('daily'); });
     on('btnDrShare', () => this.shareDaily());
-    on('btnDrHome', () => { this.closeOverlay(); this.show('home'); });
+    on('btnDrHome', () => { this.closeOverlay(); void this.betweenGames(() => this.show('home')); });
     on('btnGameCenter', () => openDashboard(this.rankBoard));
     document.querySelectorAll<HTMLButtonElement>('#rankings .seg-btn').forEach((b) => b.addEventListener('click', () => this.openRankings(b.dataset.board as LeaderboardKey)));
     on('tabStats', () => this.statsTab('stats'));
@@ -2061,8 +2241,8 @@ export class App {
     on('matProgressive', () => this.selectMaterial('progressive'));
     on('matFixed', () => this.selectMaterial('fixed'));
     on('btnHow', () => this.openOverlay('how'));
-    on('btnSettings', () => { this.setupDev(); this.openOverlay('settings'); });
-    on('btnGameSettings', () => { this.view.animator.finish(); this.persist(); this.setupDev(); this.openOverlay('settings'); });
+    on('btnSettings', () => { this.setupDev(); void this.renderStore(); this.openOverlay('settings'); });
+    on('btnGameSettings', () => { this.view.animator.finish(); this.persist(); this.setupDev(); void this.renderStore(); this.openOverlay('settings'); });
     on('btnPause', () => { this.view.animator.finish(); this.persist(); this.openOverlay('pause'); });
     on('btnResume', () => this.closeOverlay());
     on('btnRestart', () => {
@@ -2073,7 +2253,7 @@ export class App {
       track('game_restarted', { mode: this.session.state.mode });
       if (daily) this.startDaily(); else this.startClassic();
     });
-    on('btnPauseSettings', () => { this.overlayReturn = 'pause'; this.setupDev(); this.openOverlay('settings'); });
+    on('btnPauseSettings', () => { this.overlayReturn = 'pause'; this.setupDev(); void this.renderStore(); this.openOverlay('settings'); });
     on('btnPauseHome', () => {
       this.closeOverlay();
       if (this.session.state.mode === 'tutorial') { this.view.tutorialTarget = null; this.tutorialIndex = -2; }
@@ -2081,8 +2261,17 @@ export class App {
       this.show('home');
     });
     on('btnSkip', () => { this.view.animator.finish(); this.tutorialIndex = -2; this.finishTutorial(true); });
-    on('btnAgain', () => { this.closeOverlay(); track('game_restarted'); this.startClassic(); });
-    on('btnResHome', () => { this.closeOverlay(); this.show('home'); });
+    on('btnAgain', () => { this.closeOverlay(); track('game_restarted'); void this.betweenGames(() => this.startClassic()); });
+    on('btnResHome', () => { this.closeOverlay(); void this.betweenGames(() => this.show('home')); });
+    // Build 16
+    on('btnCoWatch', () => void this.acceptContinue());
+    on('btnCoSkip', () => this.declineContinue());
+    on('btnSrWatch', () => void this.acceptRescue());
+    on('btnSrSkip', () => { track('ad_rewarded_failed', { placement: 'streak', reason: 'declined' }); this.closeOverlay(); });
+    on('btnDhRescue', () => this.openRescue());
+    on('btnRemoveAds', () => void this.buyRemoveAds());
+    on('btnRestore', () => void this.restore());
+    on('btnAdPrivacy', () => void showPrivacyOptions());
     on('resAch', () => { this.overlayReturn = 'results'; this.renderStats(); this.statsTab('ach'); this.openOverlay('stats'); });
     on('btnShare', () => this.share());
     on('btnTutorial', () => {
@@ -2153,13 +2342,18 @@ export class App {
       if (this.screen === 'game') this.persist();
       // Build 15: coming back to a game finds it paused (it was saved above, so it also survives the app closing).
       const st = this.session.state;
-      if (this.screen === 'game' && !this.overlay && st.mode !== 'tutorial' && !st.over) this.openOverlay('pause');
+      if (this.screen === 'game' && !this.overlay && st.mode !== 'tutorial' && !st.over && !adShowing()) this.openOverlay('pause');
       flushAnalytics();
       suspendAudio();
     };
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') hide();
-      else this.wake();
+      if (document.visibilityState === 'hidden') { this.hiddenAt = Date.now(); hide(); }
+      else {
+        // Build 16: a return after a long break counts as a new session for ad pacing.
+        if (this.hiddenAt && Date.now() - this.hiddenAt > AD_RULES.SESSION_GAP_MS) this.saveAds(startSession(this.ads));
+        this.hiddenAt = 0;
+        this.wake();
+      }
     });
     window.addEventListener('pagehide', hide);
   }
