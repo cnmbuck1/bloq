@@ -7,10 +7,21 @@
 #   ASC_ISSUER_ID      Issuer ID shown above the key list on that same page
 #   ASC_PRIVATE_KEY    Full text of the downloaded AuthKey_XXXX.p8 file, including the BEGIN/END lines
 # The key needs the Admin role so Xcode can create the distribution certificate and profile for you.
+#
+# Optional (Build 16): FIREBASE_IOS_PLIST holds the full text of GoogleService-Info.plist from the Firebase
+# console. When set, the plist is bundled and the web build is made with BLOQ_FIREBASE=1, which turns on
+# Firebase Analytics. Without it the app is built exactly as before, with Firebase off.
+#
+# Run it by hand with "compile_only" ticked to check that the app builds without uploading to TestFlight.
 name: TestFlight
 
 on:
   workflow_dispatch:
+    inputs:
+      compile_only:
+        description: Compile only, do not upload to TestFlight
+        type: boolean
+        default: false
   push:
     branches: [claude/project-thread-b1fop0, claude/project-thread-1crnqn, claude/project-thread-9le9cx, claude/project-thread-7fhsww]
 
@@ -27,6 +38,7 @@ jobs:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+      FIREBASE_IOS_PLIST: ${{ secrets.FIREBASE_IOS_PLIST }}
     steps:
       - uses: actions/checkout@v4
 
@@ -37,7 +49,10 @@ jobs:
           for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
-          if [ -n "$missing" ]; then
+          if [ "${{ inputs.compile_only }}" = "true" ]; then
+            echo "Compile only: no TestFlight upload."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$missing" ]; then
             echo "::warning::Missing repository secrets:$missing. The app will be compiled unsigned to check it builds, but not uploaded. See the comment at the top of .github/workflows/testflight.yml."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
@@ -48,6 +63,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      - name: Firebase config
+        run: |
+          if [ -n "$FIREBASE_IOS_PLIST" ]; then
+            printf '%s\n' "$FIREBASE_IOS_PLIST" > ios/App/App/GoogleService-Info.plist
+            plutil -lint ios/App/App/GoogleService-Info.plist
+            echo "BLOQ_FIREBASE=1" >> "$GITHUB_ENV"
+            echo "Firebase Analytics: on"
+          else
+            echo "::notice::No FIREBASE_IOS_PLIST secret, so Firebase Analytics is off in this build."
+          fi
 
       - name: Install, test and build the release web bundle
         run: |

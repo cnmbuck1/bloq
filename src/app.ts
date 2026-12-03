@@ -31,6 +31,7 @@ import { AD_RULES, gameFinished, interstitialDecision, interstitialShown, parseA
 import { adShowing, adsSupported, prepareAds, privacyOptionsAvailable, rewardedReady, setAdHooks, showInterstitial, showPrivacyOptions, showRewarded } from './platform/ads';
 import { adsRemoved, buyRemoveAds, initStore, onPurchasesChanged, removeAdsPrice, restorePurchases, storeSupported } from './platform/store';
 import { exportAnalytics, flushAnalytics, track } from './platform/analytics';
+import { setFirebaseConsent, setPlayerProperties } from './platform/firebase';
 import { haptic, setHapticIntensity, setHapticsEnabled, type HapticIntensity } from './platform/haptics';
 import { music, setMusicEnabled, setMusicVolume, setSfxVolume, setSoundEnabled, sfx, suspendAudio, unlockAudio } from './platform/audio';
 import { shareImage } from './platform/share';
@@ -95,6 +96,8 @@ const defaultDev = (): DevConfig => ({
 
 type ScreenId = 'splash' | 'home' | 'game';
 type OverlayId = 'continueOffer' | 'streakRescue' | 'pause' | 'confirmNew' | 'results' | 'stats' | 'how' | 'settings' | 'materials' | 'dailyResults' | 'dailyHub' | 'dailyHistory' | 'rankings';
+/** Build 16: Daily streak lengths reported as streak_milestone (analytics only). */
+const STREAK_MILESTONES = [3, 7, 14, 30, 60, 100, 365];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 /** A challenge id as a friendly date ("27 November 2026"); it is a UTC date, shown as such. */
 const dayLabel = (id: string, year = true) => { const [y, m, d] = id.split('-').map(Number); return `${d} ${MONTHS[m - 1]}${year ? ` ${y}` : ''}`; };
@@ -194,6 +197,7 @@ export class App {
     this.setupAds();
     track('game_launched');
     track('session_started', { games: this.stats.gamesPlayed, days: this.stats.days.length, firstDay: this.stats.days[0] ?? '' });
+    this.reportPlayer();
     this.checkSave();
     this.creditEarlier();
     this.flushGameCenter();
@@ -993,6 +997,7 @@ export class App {
     const occupancy = st.board.cells.filter(Boolean).length;
     track('game_ended', { score: st.score, mode: st.mode, ruleset: st.ruleset ?? 2, level: st.level, material: currentMaterial().id, moves: st.stats.moves, lines: st.stats.linesCleared, ms: Math.round(this.elapsedMs), occupancy, energyLeft: st.energy, rotations: st.stats.rotations, overdrives: st.stats.odActivations, perfect: st.stats.perfectClears, gameInSession: this.gamesThisSession });
     track('game_completed', { mode: st.mode, score: st.score, ms: Math.round(this.elapsedMs) });
+    this.reportPlayer();
     if (st.mode === 'daily') { this.dailyOver(); return; }
     this.gameOver();
   }
@@ -1132,6 +1137,7 @@ export class App {
     store(KEYS.stats, JSON.stringify(this.stats));
     this.grant();
     if (up.counted) track('daily_completed', { day: id, score: st.score, attempt: run.attempt, first: up.firstCompletion, placements: st.stats.moves, streak: sk.current });
+    if (up.firstCompletion && id === today && STREAK_MILESTONES.includes(sk.current)) track('streak_milestone', { streak: sk.current });
     // Only today's challenge is submitted, and only its best score (dev games never submit).
     if (id === today && up.newBest) this.submit('daily', st.score, id);
     const day = this.daily.days[id];
@@ -1361,6 +1367,7 @@ export class App {
     this.view.tutorialTarget = step.target;
     $('tutorial').hidden = false;
     $('tutStep').textContent = `STEP ${this.tutorialIndex + 1} OF ${TUTORIAL_STEPS.length}`;
+    track('tutorial_step', { step: this.tutorialIndex + 1, of: TUTORIAL_STEPS.length });
     $('tutTitle').textContent = step.title;
     $('tutHint').textContent = step.hint;
     this.layoutGame();
@@ -1369,7 +1376,8 @@ export class App {
 
   private finishTutorial(skipped: boolean) {
     store(KEYS.tutorialDone, '1');
-    track(skipped ? 'tutorial_skipped' : 'tutorial_completed');
+    track(skipped ? 'tutorial_skipped' : 'tutorial_completed', skipped ? { step: this.tutorialIndex + 1 } : undefined);
+    this.reportPlayer();
     this.startClassic();
     if (!skipped) this.callout("YOU'RE READY", 'big', 1400);
   }
@@ -1770,6 +1778,7 @@ export class App {
     setMusicVolume(s.musicVolume);
     setMusicEnabled(s.music);
     setHapticsEnabled(s.haptics);
+    setFirebaseConsent(s.shareStats);
     setHighContrast(s.highContrast);
     this.view.reduced = s.reducedMotion;
     this.view.animator.reduced = s.reducedMotion;
@@ -1779,6 +1788,7 @@ export class App {
     document.documentElement.classList.toggle('contrast', s.highContrast);
     $<HTMLInputElement>('setSound').checked = s.sound;
     $<HTMLInputElement>('setHaptics').checked = s.haptics;
+    $<HTMLInputElement>('setStats').checked = s.shareStats;
     $<HTMLInputElement>('setMotion').checked = s.reducedMotion;
     $<HTMLInputElement>('setContrast').checked = s.highContrast;
     $<HTMLInputElement>('setEffects').checked = s.reducedEffects;
@@ -2298,6 +2308,7 @@ export class App {
     toggle('setContrast', 'highContrast');
     toggle('setEffects', 'reducedEffects');
     toggle('setMusic', 'music');
+    toggle('setStats', 'shareStats');
     const vol = (id: string, key: 'sfxVolume' | 'musicVolume') => $<HTMLInputElement>(id).addEventListener('input', (e) => {
       this.settings = { ...this.settings, [key]: Number((e.target as HTMLInputElement).value) };
       saveSettings(this.settings);
@@ -2334,6 +2345,14 @@ export class App {
     const card = renderDailyShareCard(info);
     const outcome = await shareImage(card, `I scored ${fmt(info.score)} in the BLOQ Daily Challenge for ${dayLabel(info.day)}. ${info.message}`);
     if (outcome === 'downloaded') this.toast('Result image saved');
+  }
+
+  /** Build 16: coarse player buckets as Firebase user properties (no-op unless Firebase is on). */
+  private reportPlayer() {
+    setPlayerProperties({
+      gamesPlayed: this.stats.gamesPlayed, bestLevel: this.stats.highestLevel,
+      streak: streaks(this.daily, this.today()).current, tutorialDone: load(KEYS.tutorialDone) === '1',
+    });
   }
 
   private lifecycle() {

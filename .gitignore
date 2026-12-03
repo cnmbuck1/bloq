@@ -4,3 +4,4 @@ preview
 *.log
 .DS_Store
 sim-results.json
+ios/App/App/GoogleService-Info.plist
