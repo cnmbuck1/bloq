@@ -13,6 +13,8 @@ export interface Settings {
   music: boolean;
   musicVolume: number;
   sfxVolume: number;
+  /** Build 16: send anonymous gameplay stats to Firebase Analytics (iOS app only). */
+  shareStats: boolean;
 }
 
 function systemReducedMotion() {
@@ -23,7 +25,7 @@ function systemHighContrast() {
 }
 
 export function loadSettings(): Settings {
-  const defaults: Settings = { sound: true, haptics: true, reducedMotion: systemReducedMotion(), highContrast: systemHighContrast(), reducedEffects: false, music: true, musicVolume: 0.5, sfxVolume: 0.8 };
+  const defaults: Settings = { sound: true, haptics: true, reducedMotion: systemReducedMotion(), highContrast: systemHighContrast(), reducedEffects: false, music: true, musicVolume: 0.5, sfxVolume: 0.8, shareStats: true };
   try {
     const raw = load(KEYS.settings);
     if (raw) return { ...defaults, ...JSON.parse(raw) };

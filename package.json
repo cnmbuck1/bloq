@@ -17,6 +17,7 @@
     "simulate": "SIM=1 vitest run tools/simulate.spec.ts"
   },
   "dependencies": {
+    "@capacitor-firebase/analytics": "^8.7.0",
     "@capacitor/core": "^8.6.0",
     "@capacitor/filesystem": "^8.1.5",
     "@capacitor/haptics": "^8.0.2",
