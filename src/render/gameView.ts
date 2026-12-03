@@ -52,6 +52,11 @@ export class GameView {
   /** Build 13: the backdrop layer (its own canvas, behind the game canvas). */
   private back: HTMLCanvasElement;
   private bg: CanvasRenderingContext2D;
+  /** Build 14: the moving light over the backdrop (drifts, dust, blooms, Overdrive warmth), at reduced resolution. */
+  private lights: HTMLCanvasElement;
+  private lg: CanvasRenderingContext2D;
+  private lightScale = 1;
+  private backPainted = false;
   layout!: Layout;
   animator = new Animator();
   drag: DragState | null = null;
@@ -84,6 +89,12 @@ export class GameView {
     this.back.style.pointerEvents = 'none';
     canvas.parentElement?.insertBefore(this.back, canvas);
     this.bg = this.back.getContext('2d', { alpha: false })!;
+    this.lights = document.createElement('canvas');
+    this.lights.className = canvas.className;
+    this.lights.setAttribute('aria-hidden', 'true');
+    this.lights.style.pointerEvents = 'none';
+    canvas.parentElement?.insertBefore(this.lights, canvas);
+    this.lg = this.lights.getContext('2d')!;
   }
 
   resize() {
@@ -94,6 +105,12 @@ export class GameView {
     this.canvas.height = Math.round(H * this.dpr);
     this.back.width = this.canvas.width;
     this.back.height = this.canvas.height;
+    // Build 14: soft light needs no more than 1.5 pixels per point; the layer is scaled up by the browser.
+    this.lightScale = Math.min(this.dpr, 1.5);
+    this.lights.width = Math.round(W * this.lightScale);
+    this.lights.height = Math.round(H * this.lightScale);
+    this.backPainted = false;
+    this.forceRender = true;
     setRenderScale(this.dpr);
 
     // Build 7: the board is the largest square that fits: up to 93% of the width (a 3.5% gutter each side), with the
@@ -135,7 +152,7 @@ export class GameView {
    * shadowBlur on a stroke the size of the board made the GPU re-blur the whole perimeter every frame, which halved
    * the frame rate while Overdrive ran (its gold frame, energy arcs and activation sweep all stacked blurs).
    */
-  private glowCache = new Map<string, { c: HTMLCanvasElement; pad: number }>();
+  private glowCache = new Map<string, { c: HTMLCanvasElement; pad: number; band: number }>();
 
   /**
    * Build 10: Overdrive tints every crystal, and each tinted sprite was first built on the frame that needed it (the
@@ -196,8 +213,21 @@ export class GameView {
     const g = this.g;
     g.save();
     g.globalAlpha = Math.min(1, alpha);
-    const s = w + e.pad * 2 + grow * 2;
-    g.drawImage(e.c, x - e.pad - grow, y - e.pad - grow, s, s);
+    const m = g.getTransform();
+    if (grow === 0 && e.band > 0 && m.b === 0 && m.c === 0) {
+      // Build 13: only the lit band round the edge is drawn (four strips, 1:1 on device pixels). Blending the whole
+      // board-sized image, almost all of it empty, was the largest cost of a frame while Overdrive ran.
+      const S = e.c.width, T = e.band;
+      const dx = Math.round(m.e + (x - e.pad) * m.a), dy = Math.round(m.f + (y - e.pad) * m.d);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.drawImage(e.c, 0, 0, S, T, dx, dy, S, T);
+      g.drawImage(e.c, 0, S - T, S, T, dx, dy + S - T, S, T);
+      g.drawImage(e.c, 0, T, T, S - 2 * T, dx, dy + T, T, S - 2 * T);
+      g.drawImage(e.c, S - T, T, T, S - 2 * T, dx + S - T, dy + T, T, S - 2 * T);
+    } else {
+      const s = w + e.pad * 2 + grow * 2;
+      g.drawImage(e.c, x - e.pad - grow, y - e.pad - grow, s, s);
+    }
     g.restore();
   }
 
@@ -212,7 +242,16 @@ export class GameView {
       q.scale(this.dpr, this.dpr);
       q.strokeStyle = color; q.lineWidth = lw; q.shadowColor = color; q.shadowBlur = blur;
       roundRect(q, pad, pad, w, w, rr); q.stroke();
-      e = { c, pad };
+      // How far the glow reaches in from the edge (scan the middle row), plus the corner radius: inside that band
+      // the image is empty.
+      let band = 0;
+      try {
+        const S = c.width, row = q.getImageData(0, Math.floor(S / 2), S, 1).data;
+        let E = 0;
+        for (let i = Math.floor(S / 2); i >= 0; i--) if (row[i * 4 + 3] > 0) { E = i + 1; break; }
+        band = Math.min(Math.floor(S / 2) - 1, E + Math.ceil(rr * this.dpr) + 2);
+      } catch { band = 0; }
+      e = { c, pad, band };
       this.glowCache.set(key, e);
     }
     return e;
@@ -420,7 +459,27 @@ export class GameView {
     this.boardBg = c;
   }
 
+  /**
+   * Build 14: draws a frame of play. The game canvas is redrawn only when something on it can have changed (an
+   * animation, a drag, a breathing Pulse or Overdrive light, a state change the app reports, a glint coming due),
+   * and at least twice a second; otherwise only the slow backdrop light is advanced. A still board no longer costs a
+   * full redraw 60 times a second, which kept the phone working (and warming) through calm play.
+   */
+  private lastRender = -1e9;
+  private forceRender = true;
+  frame(now: number, changed: boolean) {
+    const glintDue = isGemStyle() && !this.reduced && !this.lowFx && now >= this.nextGlint;
+    if (changed || this.forceRender || this.needsFrames || this.animator.active || glintDue || this.fade > 0
+      || now - this.lastRender >= 500 || now < this.lastRender) {
+      this.render(now);
+    } else {
+      this.drawBackdrop(now, this.getState());
+    }
+  }
+
   render(now: number) {
+    this.lastRender = now;
+    this.forceRender = false;
     const g = this.g, L = this.layout, state = this.getState(), A = this.animator;
     this.drawBackdrop(now, state);
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -905,11 +964,20 @@ export class GameView {
   }
   private drawBackdrop(now: number, state: GameState) {
     this.easeEnvelopes(now, state);
+    if (!this.backPainted || !this.bgCache) {
+      // The static reactor background: painted once per layout.
+      this.paintBgCache();
+      this.bg.setTransform(1, 0, 0, 1, 0, 0);
+      this.bg.drawImage(this.bgCache!, 0, 0, this.back.width, this.back.height);
+      this.backPainted = true;
+    }
     if (now - this.backdropAt < 48 && now >= this.backdropAt) return;
     const main = this.g;
-    this.g = this.bg;
+    this.g = this.lg;
     try {
-      this.bg.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.lg.setTransform(1, 0, 0, 1, 0, 0);
+      this.lg.clearRect(0, 0, this.lights.width, this.lights.height);
+      this.lg.setTransform(this.lightScale, 0, 0, this.lightScale, 0, 0);
       this.drawBackground(now);
     } finally { this.g = main; }
     this.backdropAt = now;
@@ -925,8 +993,8 @@ export class GameView {
    * slow light drifts, rare dust motes, a bloom when a clear releases energy, a combo tint and the Overdrive warmth,
    * all eased so nothing flashes.
    */
-  private drawBackground(now: number) {
-    const g = this.g, L = this.layout;
+  private paintBgCache() {
+    const L = this.layout;
     const cx = L.W / 2, cy = L.by + L.boardPx * 0.5;
     if (!this.bgCache) {
       const c = document.createElement('canvas');
@@ -955,7 +1023,11 @@ export class GameView {
       b.fillStyle = vg; b.fillRect(0, 0, L.W, L.H);
       this.bgCache = c;
     }
-    g.drawImage(this.bgCache, 0, 0, L.W, L.H);
+  }
+
+  private drawBackground(now: number) {
+    const g = this.g, L = this.layout;
+    const cx = L.W / 2, cy = L.by + L.boardPx * 0.5;
     const dt = Math.min(100, Math.max(0, now - (this.lastBgT || now))); this.lastBgT = now;
     const reduced = this.reduced || this.lowFx;
     // slow light drifts

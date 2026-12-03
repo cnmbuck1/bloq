@@ -1489,7 +1489,10 @@ export class App {
 
   // ---------------------------------------------------------------- loop
 
+  /** Build 14: something the game canvas shows may have changed since the last frame. */
+  private changed = true;
   private wake() {
+    this.changed = true;
     if (!this.raf) { this.lastFrame = performance.now(); this.raf = requestAnimationFrame(this.frame); }
   }
 
@@ -1506,7 +1509,8 @@ export class App {
       }
       const wasActive = this.view.animator.active;
       this.view.animator.update(now, dt);
-      this.view.render(now);
+      this.view.frame(now, this.changed);
+      this.changed = false;
       if (wasActive && !this.view.animator.active) this.refreshRotateButtons();
       keepGoing = keepGoing || this.view.needsFrames;
     } else if (this.screen === 'home') {

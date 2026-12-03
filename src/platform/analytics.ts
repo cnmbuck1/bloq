@@ -19,7 +19,10 @@ export type AnalyticsEvent =
 
 export interface LoggedEvent { t: number; s: string; e: AnalyticsEvent; d?: Record<string, number | string | boolean> }
 
-const MAX_EVENTS = 3000;
+// Build 14: 3000 events (~400 KB) were re-serialised and written to storage every 2 s of play, a main-thread stall
+// that grew as the log filled. The log is smaller and written at most every 20 s, in idle time (and on hide).
+const MAX_EVENTS = 800;
+const FLUSH_MS = 20000;
 const sessionId = (() => {
   try { return crypto.randomUUID(); } catch { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
 })();
@@ -31,6 +34,7 @@ function events(): LoggedEvent[] {
   if (!buffer) {
     try { buffer = JSON.parse(load(KEYS.analytics) ?? '[]'); } catch { buffer = []; }
     if (!Array.isArray(buffer)) buffer = [];
+    if (buffer!.length > MAX_EVENTS) buffer!.splice(0, buffer!.length - MAX_EVENTS);
   }
   return buffer!;
 }
@@ -45,7 +49,12 @@ export function track(e: AnalyticsEvent, d?: LoggedEvent['d']) {
   list.push({ t: Date.now(), s: sessionId, e, d });
   if (list.length > MAX_EVENTS) list.splice(0, list.length - MAX_EVENTS);
   // Batch writes so a fast run of placements doesn't hit storage every time.
-  if (!flushTimer) flushTimer = setTimeout(flushAnalytics, 2000);
+  if (!flushTimer) {
+    flushTimer = setTimeout(() => {
+      const w = window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number };
+      if (w.requestIdleCallback) w.requestIdleCallback(() => flushAnalytics(), { timeout: 3000 }); else flushAnalytics();
+    }, FLUSH_MS);
+  }
 }
 
 /** Development export for playtesting: the whole log as pretty JSON. */
