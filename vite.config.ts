@@ -6,6 +6,8 @@ export default defineConfig(({ mode }) => ({
   define: {
     // App Store builds: BLOQ_RELEASE=1 npm run build. Developer tools are removed from the bundle.
     __RELEASE__: JSON.stringify(process.env.BLOQ_RELEASE === '1'),
+    // Build 16: set by the TestFlight workflow when GoogleService-Info.plist is bundled. Off = no Firebase calls.
+    __FIREBASE__: JSON.stringify(process.env.BLOQ_FIREBASE === '1'),
   },
   build: {
     target: 'es2022',

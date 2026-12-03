@@ -3,6 +3,7 @@
 // Swap `sink` for a real provider later without touching call sites.
 
 import { KEYS, load, store } from './storage';
+import { forward } from './firebase';
 
 export type AnalyticsEvent =
   | 'streak_freeze_used' | 'streak_freeze_earned' | 'first_overdrive'
@@ -16,7 +17,9 @@ export type AnalyticsEvent =
   // Build 4
   | 'first_placement' | 'first_line' | 'first_pulse' | 'combo_protected' | 'overdrive_energy_earned' | 'overdrive_ready'
   | 'overdrive_activated' | 'overdrive_completed' | 'perfect_clear' | 'game_completed' | 'immediate_replay'
-  | 'daily_started' | 'daily_completed' | 'daily_replayed' | 'leaderboard_viewed' | 'session_started';
+  | 'daily_started' | 'daily_completed' | 'daily_replayed' | 'leaderboard_viewed' | 'session_started'
+  // Build 16 (Firebase)
+  | 'tutorial_step' | 'streak_milestone';
 
 export interface LoggedEvent { t: number; s: string; e: AnalyticsEvent; d?: Record<string, number | string | boolean> }
 
@@ -48,6 +51,8 @@ export function flushAnalytics() {
 export function track(e: AnalyticsEvent, d?: LoggedEvent['d']) {
   const list = events();
   list.push({ t: Date.now(), s: sessionId, e, d });
+  // Build 16: a chosen subset also goes to Firebase Analytics on iOS (see firebase.ts).
+  forward(e, d);
   if (list.length > MAX_EVENTS) list.splice(0, list.length - MAX_EVENTS);
   // Batch writes so a fast run of placements doesn't hit storage every time.
   if (!flushTimer) {
