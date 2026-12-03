@@ -216,12 +216,32 @@ export const sfx = {
   /** Level bar moved: a quiet electronic tick. */
   progress() { if (!ready()) return; tone(1760, 0, 0.05, { type: 'sine', gain: 0.025 }); },
   /** Level up: a rising energy sequence ending on a bright chord. */
-  levelUp() {
+  levelUp(milestone = false) {
     if (!ready()) return;
-    noise(0, 0.55, 0.05, 400, 6000, 1.4);
-    [0, 2, 4, 5, 7].forEach((n, i) => tone(LADDER[n], i * 0.06, 0.3, { type: 'triangle', gain: 0.065, to: LADDER[n] * 1.01 }));
-    [5, 7, 9].forEach((n) => tone(LADDER[n], 0.34, 0.75, { type: 'sine', gain: 0.06 }));
-    metal(LADDER[5] / 2, 0.34, 0.25, 0.03);
+    // Build 17: a fuller sting. A low swell under the rising run, then a held major chord with a bell on top.
+    tone(55, 0, 0.9, { type: 'sine', gain: 0.18, to: 110 });
+    noise(0, 0.55, 0.06, 400, 6000, 1.4);
+    [0, 2, 4, 5, 7].forEach((n, i) => tone(LADDER[n], i * 0.06, 0.3, { type: 'triangle', gain: 0.07, to: LADDER[n] * 1.01 }));
+    [5, 7, 9].forEach((n) => tone(LADDER[n], 0.34, milestone ? 1.3 : 0.95, { type: 'sine', gain: 0.065 }));
+    [3, 5].forEach((n) => tone(LADDER[n] / 2, 0.34, milestone ? 1.3 : 0.95, { type: 'triangle', gain: 0.04 }));
+    metal(LADDER[5] / 2, 0.34, 0.4, 0.035);
+    if (milestone) {
+      [7, 9, 10].forEach((n, i) => { tone(LADDER[n], 0.62 + i * 0.08, 0.7, { type: 'triangle', gain: 0.05 }); metal(LADDER[n], 0.62 + i * 0.08, 0.2, 0.02); });
+    }
+  },
+  /** Build 17: the level-up blast clearing the most crowded spot. */
+  levelBurst() {
+    if (!ready()) return;
+    tone(90, 0, 0.45, { type: 'sine', gain: 0.32, to: 40 });
+    noise(0, 0.4, 0.09, 3500, 300, 0.9);
+    tone(LADDER[7], 0.03, 0.35, { type: 'triangle', gain: 0.04, to: LADDER[9] });
+  },
+  /** Build 17: milestone row and column sweep. */
+  milestoneSweep() {
+    if (!ready()) return;
+    tone(65, 0, 0.7, { type: 'sine', gain: 0.25, to: 38 });
+    noise(0, 0.6, 0.08, 600, 7000, 0.8);
+    tone(220, 0, 0.5, { type: 'sawtooth', gain: 0.025, to: 880, filter: 2200 });
   },
   /** Material transition: a smooth sweep across the board. */
   materialSweep() {

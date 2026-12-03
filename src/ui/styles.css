@@ -600,6 +600,7 @@ button { font: inherit; color: inherit; }
 .hud-note.callout.big { color: var(--cyan); }
 .hud-note.callout.record, .hud-note.callout.perfect, .hud-note.callout.od, .hud-note.callout.daily, .hud-note.callout.achv { color: var(--gold); text-shadow: 0 0 12px rgba(230,196,126,0.45); }
 .hud-note.callout.unlock { color: var(--mat-hi); text-shadow: 0 0 12px color-mix(in srgb, var(--mat) 45%, transparent); }
+.hud-note.callout.lvlup { color: var(--gold); text-shadow: 0 0 12px rgba(230,196,126,0.5); }
 .hud-note.callout.achv { font-size: 12px; }
 @keyframes noteIn { from { transform: translateY(6px) scale(0.94); opacity: 0; } to { transform: none; opacity: 1; } }
 /* Tips: a short dismissible line; tapping it (or the ×) clears it at once. */
@@ -674,19 +675,34 @@ button { font: inherit; color: inherit; }
 .affirm { position: absolute; left: 0; right: 0; top: 40%; height: clamp(64px, 9vh, 84px); margin-top: calc(clamp(64px, 9vh, 84px) / -2); display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 6; opacity: 0; overflow: hidden; }
 .affirm::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 0%, rgba(6,12,20,0.62) 18%, rgba(6,12,20,0.62) 82%, transparent 100%); border-top: 1px solid var(--accent, rgba(89,221,235,0.6)); border-bottom: 1px solid var(--accent, rgba(89,221,235,0.6)); mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); }
 .affirm::after { content: ''; position: absolute; top: 0; bottom: 0; width: 34%; left: -40%; background: linear-gradient(100deg, transparent, rgba(255,255,255,0.28), transparent); }
-.affirm span { position: relative; white-space: nowrap; font-size: clamp(36px, 5.4vh, 48px); font-weight: 900; font-style: italic; letter-spacing: 0.03em; color: var(--fill, #fff); text-shadow: 0 2px 0 rgba(0,0,0,0.35), 0 0 18px var(--glow, rgba(89,221,235,0.7)); }
+.affirm .affirm-in { position: relative; display: flex; flex-direction: column; align-items: center; }
+.affirm .affirm-t { position: relative; white-space: nowrap; font-size: clamp(36px, 5.4vh, 48px); font-weight: 900; font-style: italic; letter-spacing: 0.03em; color: var(--fill, #fff); text-shadow: 0 2px 0 rgba(0,0,0,0.35), 0 0 18px var(--glow, rgba(89,221,235,0.7)); }
 .affirm.great { --accent: rgba(89,221,235,0.7); --fill: #BFF6FC; --glow: rgba(89,221,235,0.8); }
 .affirm.excellent { --accent: rgba(230,196,126,0.8); --fill: #F4D79A; --glow: rgba(230,196,126,0.85); }
 .affirm.amazing { --accent: rgba(255,243,209,0.9); --fill: #FFF6DE; --glow: rgba(230,196,126,0.95); }
-.affirm.amazing span { font-size: clamp(40px, 6vh, 54px); text-shadow: 0 2px 0 rgba(0,0,0,0.35), 0 0 16px rgba(230,196,126,0.95), 0 0 34px rgba(89,221,235,0.55); }
+.affirm.amazing .affirm-t { font-size: clamp(40px, 6vh, 54px); text-shadow: 0 2px 0 rgba(0,0,0,0.35), 0 0 16px rgba(230,196,126,0.95), 0 0 34px rgba(89,221,235,0.55); }
 .affirm.on { animation: affirmBand 1400ms ease-out forwards; }
-.affirm.on span { animation: affirmSweep 1400ms cubic-bezier(.2,.8,.3,1) forwards; }
+.affirm.on .affirm-in { animation: affirmSweep 1400ms cubic-bezier(.2,.8,.3,1) forwards; }
 .affirm.on::after { animation: affirmShine 700ms 120ms ease-out forwards; }
 @keyframes affirmBand { 0% { opacity: 0; transform: scaleY(0.2); } 10% { opacity: 1; transform: scaleY(1.06); } 17% { transform: scaleY(1); } 82% { opacity: 1; } 100% { opacity: 0; transform: scaleY(0.9); } }
 @keyframes affirmSweep { 0% { transform: translateX(-70vw) skewX(-12deg); } 18% { transform: translateX(4%) skewX(4deg); } 26% { transform: translateX(0) skewX(0) scale(1.06); } 76% { transform: translateX(0) scale(1); } 100% { transform: translateX(70vw) skewX(-12deg); } }
 @keyframes affirmShine { from { left: -40%; } to { left: 110%; } }
 .reduced .affirm.on { animation: affirmFade 1400ms linear forwards; }
-.reduced .affirm.on span, .reduced .affirm.on::after { animation: none; }
+.reduced .affirm.on .affirm-in, .reduced .affirm.on::after { animation: none; }
+/* Build 17 level-up ribbon: taller, gold, with the level's title (or new gem) under the number. Lasts longer. */
+.affirm.lvl { --accent: rgba(230,196,126,0.95); --fill: #FFF1CC; --glow: rgba(230,196,126,0.95); height: clamp(96px, 13vh, 120px); margin-top: calc(clamp(96px, 13vh, 120px) / -2); }
+.affirm.lvl .affirm-t { font-size: clamp(42px, 6.4vh, 58px); letter-spacing: 0.06em; text-shadow: 0 2px 0 rgba(0,0,0,0.4), 0 0 18px rgba(230,196,126,0.95), 0 0 36px rgba(255,214,140,0.5); }
+.affirm.lvl.milestone { --accent: rgba(255,243,209,1); }
+.affirm.lvl.milestone .affirm-t { text-shadow: 0 2px 0 rgba(0,0,0,0.4), 0 0 18px rgba(230,196,126,1), 0 0 40px rgba(89,221,235,0.6); }
+.affirm-sub { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.affirm-sub[hidden] { display: none; }
+.affirm-sub canvas { width: 34px; height: 34px; }
+.affirm-sub canvas[hidden] { display: none; }
+.affirm-sub b { font-size: clamp(13px, 1.9vh, 16px); font-weight: 800; letter-spacing: 0.12em; color: #F4D79A; text-shadow: 0 1px 0 rgba(0,0,0,0.5); }
+.affirm.lvl.on { animation-duration: 1900ms; }
+.affirm.lvl.on .affirm-in { animation-duration: 1900ms; }
+.affirm.lvl.milestone.on, .affirm.lvl.milestone.on .affirm-in { animation-duration: 2300ms; }
+.reduced .affirm.lvl.on { animation-duration: 1900ms; }
 @keyframes affirmFade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 
 /* Results: a material unlocked this run, the lead new achievement, and the next unlock. */
