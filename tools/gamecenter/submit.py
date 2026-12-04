@@ -5,6 +5,7 @@ always offer a way to add them. This finds the draft submission (made with "Add 
 page) and adds every leaderboard and achievement that isn't live or in review yet.
 
 Dry run by default: it lists what it would add (and how App Store Connect describes each item). --apply adds them.
+Run for BLOQ 1.0 on 2026-12-04 once the draft existed.
 Usage: python submit.py <AuthKey.p8> <key id> <issuer id> [--apply]
 """
 import os
