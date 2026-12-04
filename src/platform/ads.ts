@@ -12,12 +12,12 @@ import { Capacitor } from '@capacitor/core';
 import { track } from './analytics';
 
 /**
- * Real AdMob ad unit ids. Leave empty to use Google's test ads. The AdMob *app* id goes in ios/App/App/Info.plist
+ * BLOQ's real AdMob ad unit ids (Build 18). Leave empty to use Google's test ads (developer builds always use them). The AdMob *app* id goes in ios/App/App/Info.plist
  * (GADApplicationIdentifier) and must be changed there at the same time.
  */
 export const AD_UNITS = {
-  rewarded: '',
-  interstitial: '',
+  rewarded: 'ca-app-pub-8965676427575286/9603695600',
+  interstitial: 'ca-app-pub-8965676427575286/6155193153',
 };
 
 /** Google's published iOS demo units: always safe, never pay out. */
