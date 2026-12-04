@@ -1,0 +1,10 @@
+{
+  "boards": [
+    { "id": "bloq.classic.score.r2", "name": "Classic High Score", "format": "INTEGER", "sort": "DESC" },
+    { "id": "bloq.classic.level.r2", "name": "Highest Level", "format": "INTEGER", "sort": "DESC" },
+    { "id": "bloq.chain.largest", "name": "Largest Chain Reaction", "format": "INTEGER", "sort": "DESC" },
+    { "id": "bloq.daily.score", "name": "Daily Challenge", "format": "INTEGER", "sort": "DESC",
+      "recurring": { "start": "2026-12-05T00:00:00Z", "days": 1 } }
+  ],
+  "achievements": []
+}

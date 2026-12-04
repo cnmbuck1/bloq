@@ -1,0 +1,64 @@
+# Creates BLOQ's Game Center leaderboards in App Store Connect from tools/gamecenter/catalog.json, the same way as
+# Rack & Roll. Safe to run again: anything that already exists is skipped. Uses the TestFlight workflow's App Store
+# Connect API key secrets (ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY).
+#
+# Runs on a push that changes the catalog (creating them for real), or by hand (GitHub > Actions > "Set up Game
+# Center"): "apply" unticked is a dry run; "submit" adds the leaderboards to the 1.0 version's draft submission
+# (click "Add for Review" on the version page first, without submitting).
+name: Set up Game Center
+on:
+  push:
+    branches: [claude/project-thread-9hujy1]
+    paths: [tools/gamecenter/**, .github/workflows/gamecenter.yml]
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Create them for real (unticked = dry run, nothing changes)
+        type: boolean
+        default: false
+      submit:
+        description: Add the leaderboards to the version's draft submission instead
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: gamecenter
+jobs:
+  gamecenter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write the App Store Connect API key
+        env:
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$RUNNER_TEMP/keys/AuthKey.p8"
+      - name: Install
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography
+      - name: Create leaderboards
+        if: github.event_name == 'push' || !inputs.submit
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLY: ${{ (github.event_name == 'push' || inputs.apply) && '--apply' || '' }}
+        run: |
+          cd tools/gamecenter
+          "$RUNNER_TEMP/venv/bin/python" -u setup.py "$RUNNER_TEMP/keys/AuthKey.p8" "$KEY_ID" "$ISSUER_ID" $APPLY
+      - name: Add to the version's draft submission
+        if: github.event_name == 'push' || inputs.submit
+        continue-on-error: ${{ github.event_name == 'push' }}
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLY: ${{ (github.event_name == 'push' || inputs.apply || inputs.submit) && '--apply' || '' }}
+        run: |
+          cd tools/gamecenter
+          "$RUNNER_TEMP/venv/bin/python" -u submit.py "$RUNNER_TEMP/keys/AuthKey.p8" "$KEY_ID" "$ISSUER_ID" $APPLY
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
