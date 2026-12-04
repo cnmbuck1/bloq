@@ -23,7 +23,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: [claude/project-thread-b1fop0, claude/project-thread-1crnqn, claude/project-thread-9le9cx, claude/project-thread-7fhsww, claude/project-thread-xrr6nd, claude/project-thread-zyat25]
+    branches: [claude/project-thread-b1fop0, claude/project-thread-1crnqn, claude/project-thread-9le9cx, claude/project-thread-7fhsww, claude/project-thread-xrr6nd, claude/project-thread-zyat25, claude/project-thread-9hujy1]
 
 concurrency:
   group: testflight
@@ -73,6 +73,12 @@ jobs:
             echo "Firebase Analytics: on"
           else
             echo "::notice::No FIREBASE_IOS_PLIST secret, so Firebase Analytics is off in this build."
+          fi
+
+      - name: Ad ID check
+        run: |
+          if grep -q "ca-app-pub-3940256099942544" ios/App/App/Info.plist || grep -qE "^\s*(rewarded|interstitial): '',?" src/platform/ads.ts; then
+            echo "::warning::This build still uses Google's TEST ad ids. Fine for TestFlight, but do not submit it to the App Store. See docs/BUILD16_ADS.md."
           fi
 
       - name: Install, test and build the release web bundle

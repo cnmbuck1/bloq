@@ -95,7 +95,7 @@ const defaultDev = (): DevConfig => ({
 });
 
 type ScreenId = 'splash' | 'home' | 'game';
-type OverlayId = 'continueOffer' | 'streakRescue' | 'pause' | 'confirmNew' | 'results' | 'stats' | 'how' | 'settings' | 'materials' | 'dailyResults' | 'dailyHub' | 'dailyHistory' | 'rankings';
+type OverlayId = 'privacy' | 'continueOffer' | 'streakRescue' | 'pause' | 'confirmNew' | 'results' | 'stats' | 'how' | 'settings' | 'materials' | 'dailyResults' | 'dailyHub' | 'dailyHistory' | 'rankings';
 /** Build 16: Daily streak lengths reported as streak_milestone (analytics only). */
 const STREAK_MILESTONES = [3, 7, 14, 30, 60, 100, 365];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -113,6 +113,8 @@ export class App {
   private screen: ScreenId = 'splash';
   private overlay: OverlayId | null = null;
   private overlayReturn: OverlayId | null = null;
+  /** Where Settings returns to while the privacy policy is open on top of it. */
+  private settingsReturn: OverlayId | null = null;
 
   private elapsedMs = 0;
   private unbankedMs = 0;
@@ -244,7 +246,13 @@ export class App {
     if (!this.overlay) return;
     $(this.overlay).hidden = true;
     this.overlay = null;
-    if (this.overlayReturn) { const back = this.overlayReturn; this.overlayReturn = null; this.openOverlay(back); }
+    if (this.overlayReturn) {
+      const back = this.overlayReturn;
+      // Back from the privacy policy to Settings: Settings keeps where it was opened from (e.g. the pause menu).
+      this.overlayReturn = back === 'settings' ? this.settingsReturn : null;
+      this.settingsReturn = null;
+      this.openOverlay(back);
+    }
     this.wake();
   }
 
@@ -293,6 +301,9 @@ export class App {
     $('btnDaily').classList.toggle('done', !!day?.completed);
     this.applyMaterial(s.highestLevel);
     this.flushGameCenter();
+    // After the first finished Classic game, introduce the Daily Challenge once, here beside its card (Build 18: it used
+    // to pop up over the results screen and cover the score on small phones).
+    if (!day?.completed && this.stats.gamesPlayed >= 1 && !this.overlay) this.tipAnywhere('daily-intro', 'New: the Daily Challenge. Everyone plays the same board and pieces each day. Tap it below to play.', 700);
     // Build 16
     this.maybePrepareAds();
     setTimeout(() => this.maybeOfferRescue(), 900);
@@ -795,7 +806,8 @@ export class App {
     if (r.limitReached) this.callout('CHALLENGE COMPLETE', 'daily', 1500);
     this.updateOverdriveHud();
     if (r.gameOver) {
-      remove(this.session.state.mode === 'daily' ? KEYS.dailySave : KEYS.save);
+      // Build 18: a run that may still be continued stays saved until the player answers the offer.
+      if (!this.continuable(this.session.state)) remove(this.session.state.mode === 'daily' ? KEYS.dailySave : KEYS.save);
       setTimeout(() => this.endGame(), r.limitReached ? 1300 : 650);
     }
   }
@@ -987,12 +999,16 @@ export class App {
   /** The game ended (no legal move, or the Daily placement limit). */
   private endGame() {
     // Build 16: a Classic run that ran out of moves may continue once after a rewarded ad (the player's choice).
-    if (canContinue(this.session.state) && adsSupported()) { void this.offerContinue(); return; }
+    if (this.continuable(this.session.state)) { void this.offerContinue(); return; }
     this.finishGame();
   }
 
+  /** Build 16/18: a finished Classic run that a rewarded video could still continue. */
+  private continuable(st: GameState): boolean { return canContinue(st) && adsSupported(); }
+
   private finishGame() {
     const st = this.session.state;
+    if (st.mode === 'classic') remove(KEYS.save);
     this.gamesThisSession++;
     this.saveAds(gameFinished(this.ads));
     this.stats = recordSessionGames(recordGameEnd(addPlayTime(this.stats, this.unbankedMs), st.score, this.recordCtx(st)), this.gamesThisSession);
@@ -1113,8 +1129,6 @@ export class App {
     this.view.fade = 1;
     $('toast').classList.remove('on');
     this.openOverlay('results');
-    // After the first finished Classic game, introduce the Daily Challenge once.
-    if (!dailyDone && this.stats.gamesPlayed >= 1) this.tipAnywhere('daily-intro', "New: the Daily Challenge. Everyone plays the same board and pieces each day. Find it on the home screen.", 1500);
   }
 
   /** Records a finished Daily run once, updates streaks, queues the score, and shows the Daily results. */
@@ -1340,7 +1354,7 @@ export class App {
     if (this.unbankedMs > 0) { this.stats = addPlayTime(this.stats, this.unbankedMs); this.unbankedMs = 0; }
     store(KEYS.stats, JSON.stringify(this.stats));
     const key = st.mode === 'daily' ? KEYS.dailySave : KEYS.save;
-    if (st.over) remove(key);
+    if (st.over && !this.continuable(st)) remove(key);
     else store(key, serializeGame(st, this.elapsedMs, this.bestAtStart));
     if (st.mode === 'daily' && this.dailyRun) store(KEYS.dailyRun, JSON.stringify(this.dailyRun));
   }
@@ -2283,6 +2297,8 @@ export class App {
     on('matProgressive', () => this.selectMaterial('progressive'));
     on('matFixed', () => this.selectMaterial('fixed'));
     on('btnHow', () => this.openOverlay('how'));
+    // Build 18: the privacy policy, in the game (App Review guideline 5.1.1). Closing it returns to Settings.
+    on('btnPrivacy', () => { this.settingsReturn = this.overlayReturn; this.overlayReturn = 'settings'; this.openOverlay('privacy'); });
     on('btnSettings', () => { this.setupDev(); void this.renderStore(); this.openOverlay('settings'); });
     on('btnGameSettings', () => { this.view.animator.finish(); this.persist(); this.setupDev(); void this.renderStore(); this.openOverlay('settings'); });
     on('btnPause', () => { this.view.animator.finish(); this.persist(); this.openOverlay('pause'); });

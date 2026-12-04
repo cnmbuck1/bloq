@@ -55,10 +55,9 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
-	<!-- Build 16 ads. GADApplicationIdentifier is Google's SAMPLE app id until BLOQ's real AdMob app id replaces it
-	     (change it together with AD_UNITS in src/platform/ads.ts). -->
+	<!-- BLOQ's AdMob app id (Build 18). Change it together with AD_UNITS in src/platform/ads.ts. -->
 	<key>GADApplicationIdentifier</key>
-	<string>ca-app-pub-3940256099942544~1458002511</string>
+	<string>ca-app-pub-8965676427575286~3808231418</string>
 	<key>NSUserTrackingUsageDescription</key>
 	<string>This lets BLOQ show ads that are more relevant to you. The game plays the same either way.</string>
 	<key>SKAdNetworkItems</key>

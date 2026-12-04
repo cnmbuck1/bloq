@@ -302,7 +302,7 @@
           <li><b>Clear on consecutive moves</b> to build a combo, up to ×3.</li>
           <li><span class="pulse-chip" aria-hidden="true">◆</span> <b>Pulse Blocks</b> clear the 8 cells around them when their line clears. A blast that hits another Pulse sets it off too.</li>
           <li><span class="rot-chip" aria-hidden="true">⟳</span> <b>Rotate</b> a piece with its button. Each turn uses 1 Rotation Energy; each line you clear restores 1, up to 3.</li>
-          <li><b>Level up</b> as your score grows. Each level refills your Rotation Energy, brings tougher pieces and, every two levels, a new block material.</li>
+          <li><b>Level up</b> as your score grows. Each level-up fires a free blast that clears the most crowded spot on the board and refills your Rotation Energy. Every 5th level also clears a row and a column and charges Overdrive. Higher levels bring tougher pieces and, every two levels, a new block material.</li>
           <li><span class="shield-chip" aria-hidden="true">✓</span> <b>Combo Protection</b> lets an active combo survive one placement that clears nothing. Clear again to restore it.</li>
           <li><span class="od-chip" aria-hidden="true">2×</span> <b>Overdrive</b> charges as you clear lines, fire Pulses and empty the board. When it reads READY, tap it: your next five placements score double and <b>rotations are free</b> (no energy used). The gold board frame and the 2× POINTS chip count down the placements left.</li>
           <li><b>Perfect Clear</b>: empty the whole board in one move for a 2,000 point bonus.</li>
@@ -311,6 +311,30 @@
         </ol>
         <button class="btn btn-primary" id="btnTutorial">PLAY THE TUTORIAL</button>
         <button class="btn btn-ghost" data-close>Close</button>
+      </div>
+    </div>
+
+    <div class="overlay" id="privacy" hidden role="dialog" aria-modal="true" aria-label="Privacy Policy">
+      <div class="sheet">
+        <h2>Privacy Policy</h2>
+        <div class="privacy-text">
+          <p>BLOQ is made by Cnmbuck Studios. This policy explains what the game collects and why.</p>
+          <h3>No account, no personal details</h3>
+          <p>BLOQ has no sign-up. It never asks for your name, email address, contacts, photos or precise location. Your progress, scores, settings and Daily Challenge records are stored only on your iPhone.</p>
+          <h3>Ads</h3>
+          <p>BLOQ shows ads from Google AdMob: optional videos you choose to watch (to continue a run or save a streak) and occasional ads between games. Google may collect device information, your approximate location (from your IP address) and how you interact with ads, to show and measure ads. If you allow tracking when iOS asks, Google may also use your device&rsquo;s advertising identifier to show more relevant ads. You can change this at any time in iOS Settings &gt; Privacy &amp; Security &gt; Tracking. Where the law requires it (for example in the EEA and UK), Google asks for your consent first, and you can change your choice in Settings &gt; Ads &gt; Ad Privacy. Google&rsquo;s policy: policies.google.com/privacy.</p>
+          <h3>Anonymous game statistics</h3>
+          <p>With &ldquo;Share anonymous stats&rdquo; on, BLOQ sends anonymous gameplay events (such as games started and finished, levels reached and ad results) to Google Analytics for Firebase, so we can see how the game is played and improve it. They are not linked to your identity. Turn the switch off in Settings to stop sending them.</p>
+          <h3>Purchases</h3>
+          <p>The Remove Ads purchase is handled entirely by Apple. BLOQ never sees your payment details.</p>
+          <h3>Game Center</h3>
+          <p>If you are signed in to Game Center, your scores are sent to Apple&rsquo;s Game Center leaderboards under your Game Center name, as described in Apple&rsquo;s privacy policy.</p>
+          <h3>Children</h3>
+          <p>BLOQ is not directed at children under 13 and does not knowingly collect personal information from them.</p>
+          <h3>Changes and contact</h3>
+          <p>We may update this policy; the current version is always in the game. Questions: use the support link on BLOQ&rsquo;s App Store page.</p>
+        </div>
+        <button class="btn btn-primary" data-close>Close</button>
       </div>
     </div>
 
@@ -397,8 +421,9 @@
           <button class="btn btn-secondary" id="devExport">Export analytics</button>
           <button class="btn btn-ghost" id="devReset">Reset all local data</button>
         </div>
+        <button class="btn btn-ghost" id="btnPrivacy">Privacy Policy</button>
         <button class="btn btn-primary" data-close>DONE</button>
-        <p class="version" id="version">BLOQ Build 12</p>
+        <p class="version" id="version">BLOQ 1.0</p>
       </div>
     </div>
 
