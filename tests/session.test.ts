@@ -56,8 +56,10 @@ describe('save and restore', () => {
     expect(deserializeGame(null)).toBeNull();
     expect(deserializeGame('{not json')).toBeNull();
     expect(deserializeGame(JSON.stringify({ version: 99, state: {} }))).toBeNull();
+    // Build 18: a finished Classic run is kept while it can still be continued; once continued (or a Daily) it is not.
     const over = { ...newGame(1), over: true };
-    expect(deserializeGame(serializeGame(over, 0, 0))).toBeNull();
+    expect(deserializeGame(serializeGame(over, 0, 0))?.state.over).toBe(true);
+    expect(deserializeGame(serializeGame({ ...over, continued: true }, 0, 0))).toBeNull();
     const bad = JSON.parse(serializeGame(newGame(1), 0, 0));
     bad.state.tray[0].defId = 'nope';
     expect(deserializeGame(JSON.stringify(bad))).toBeNull();

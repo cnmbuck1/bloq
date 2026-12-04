@@ -8,7 +8,7 @@
 // ruleset 1: they finish under the Build 1–3 scoring and thresholds they started with, and never mix with new records.
 
 import { DEFAULT_CONFIG, LEGACY_RULESET_1, type GameConfig } from './config';
-import { freshOverdrive, freshStats, type GameState } from './game';
+import { canContinue, freshOverdrive, freshStats, type GameState } from './game';
 import { PIECES } from './pieces';
 import { levelForScore } from './progression';
 
@@ -79,7 +79,9 @@ export function inspectSave(raw: string | null, cfg: GameConfig = DEFAULT_CONFIG
   const od = s.od;
   if (!od || typeof od.charge !== 'number' || od.charge < 0 || od.charge > 100 || !Number.isInteger(od.active) || od.active < 0) return { data: null, problem: 'corrupt' };
   if (s.daily && (!Array.isArray(s.daily.sequence) || s.daily.sequence.some((p) => !ids.has(p.defId)) || typeof s.daily.seqPos !== 'number')) return { data: null, problem: 'corrupt' };
-  if (s.over) return { data: null, problem: 'finished' };
+  // A Classic run that ran out of moves but can still be continued with a rewarded video stays saved until the player
+  // decides, so closing the app on the Continue offer doesn't lose the run (Build 18).
+  if (s.over && !canContinue(s)) return { data: null, problem: 'finished' };
   return { data: migrated, problem: 'none' };
 }
 
