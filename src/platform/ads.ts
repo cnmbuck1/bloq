@@ -1,14 +1,15 @@
 // Build 16 ads layer (Google AdMob through @capacitor-community/admob). NOT YET VERIFIED ON A DEVICE.
 //
 // - Consent first: Google's UMP form (EEA/UK/Switzerland and US states where required), then Apple's App Tracking
-//   Transparency prompt. Both run once, only when ads are first needed and never on a player's very first launch
-//   screen. Declining tracking still gets (non-personalised) ads; nothing in the game depends on the answer.
+//   Transparency prompt, both on launch (1.0.1: App Review must see the ATT prompt on a fresh install, before any ad
+//   SDK starts). The ATT prompt comes from ios/App/App/TrackingPlugin.swift, which waits until the app is active so
+//   iOS doesn't skip it. Declining tracking still gets (non-personalised) ads; nothing in the game depends on it.
 // - Ads are loaded ahead of time and never block play: if one isn't ready, the game carries on without it.
 // - Until real AdMob ids are filled in below, Google's test ads are used (and always in developer builds).
 // - Outside the iPhone app (browser preview) there is no ad SDK: developer builds show a stand-in "Test ad" card so
 //   the flows can be tried; other web builds simply offer no ads.
 
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { track } from './analytics';
 
 /**
@@ -35,6 +36,13 @@ const testing = (k: Kind) => !AD_UNITS[k] || devBuild;
 const unitFor = (k: Kind) => (testing(k) ? TEST_UNITS[k] : AD_UNITS[k]);
 
 type AdMobModule = typeof import('@capacitor-community/admob');
+
+/** ios/App/App/TrackingPlugin.swift: Apple's App Tracking Transparency prompt. */
+interface NativeTracking {
+  status(): Promise<{ status: string }>;
+  request(): Promise<{ status: string }>;
+}
+const tracking = native ? registerPlugin<NativeTracking>('Tracking') : null;
 let mod: AdMobModule | null = null;
 let ready: Promise<boolean> | null = null;
 const loaded: Record<Kind, boolean> = { rewarded: false, interstitial: false };
@@ -69,10 +77,10 @@ export function prepareAds(): Promise<boolean> {
       }
       privacyOptionsRequired = info?.privacyOptionsRequirementStatus === 'REQUIRED';
       // Apple's prompt comes after Google's form, and only if the player hasn't answered it before.
-      const att = await AdMob.trackingAuthorizationStatus().catch(() => null);
+      // The Google Mobile Ads SDK is not started (and no ad is requested) until this has been answered.
+      const att = await tracking?.status().catch(() => null);
       if (att?.status === 'notDetermined') {
-        await AdMob.requestTrackingAuthorization().catch(() => {});
-        const after = await AdMob.trackingAuthorizationStatus().catch(() => null);
+        const after = await tracking!.request().catch(() => null);
         track('consent_att_result', { result: after?.status ?? 'unknown', ump: String(info?.status ?? 'unknown') });
       }
       if (info && !info.canRequestAds) return false;

@@ -20,7 +20,7 @@ Chris chose items 1 to 3 of the monetization plan on 2026-12-03: opt-in rewarded
 - It removes the interstitials. The optional videos for a Continue or a streak save stay available, and the Settings text says so. (One flag to change if you would rather give buyers free Continues instead.)
 - StoreKit 2 on the device, no server. Refunds and purchases made on another device are picked up automatically.
 
-**Consent.** A brand-new player is never asked anything at launch. After their first finished game, the next time the home screen shows, Google's consent form appears (only in the EEA, UK, Switzerland and US states that require it), then Apple's "Allow BLOQ to track your activity?" prompt, once. Saying no still gets ads, just less personalised ones; the game plays the same.
+**Consent.** Updated for 1.0.1 after App Review (Guideline 2.1) could not find the tracking prompt in 1.0 (115), which waited for a finished game. Now, about a second after launch, every new player sees Google's consent form (only in the EEA, UK, Switzerland and US states that require it), then Apple's "Allow BLOQ to track your activity?" prompt, once. The Google ads SDK starts and loads ads only after that answer. The prompt comes from ios/App/App/TrackingPlugin.swift, which waits until the app is active so iOS doesn't skip it (iPhone and iPad). Saying no still gets ads, just less personalised ones; the game plays the same.
 
 ## Your setup steps (Chris)
 
