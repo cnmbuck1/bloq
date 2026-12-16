@@ -1666,14 +1666,15 @@ export class App {
     setAdHooks(() => { suspendAudio(); this.view.animator.finish(); }, () => { if (this.settings.sound || this.settings.music) unlockAudio(); this.wake(); });
     onPurchasesChanged(() => { this.renderStore(); });
     void initStore();
-    // Consent (Google's form where required, then Apple's tracking prompt) waits until the player has finished a
-    // game, so a brand-new player goes straight from launch into play. From then on it runs once, on the home screen.
-    if (this.stats.gamesPlayed >= 1) setTimeout(() => void prepareAds(), 2500);
+    // Consent (Google's form where required, then Apple's tracking prompt) runs on launch, every player, before the
+    // ad SDK starts. 1.0 (115) waited for a finished game and App Review never saw the prompt (Guideline 2.1).
+    // prepareAds() asks only once; later launches just start the SDK.
+    if (adsSupported()) setTimeout(() => void prepareAds(), 1000);
   }
 
-  /** Home screen after a finished game: the first moment consent may be asked (once; later calls are no-ops). */
+  /** Home screen: consent has normally been asked on launch already (later calls are no-ops). */
   private maybePrepareAds() {
-    if (this.stats.gamesPlayed >= 1 && adsSupported()) setTimeout(() => void prepareAds(), 600);
+    if (adsSupported()) setTimeout(() => void prepareAds(), 600);
   }
 
   private async offerContinue() {

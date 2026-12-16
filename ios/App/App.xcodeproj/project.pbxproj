@@ -18,6 +18,7 @@
 		9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9582B6822FE993A50072D4E8 /* SceneDelegate.swift */; };
 		B1A000012F00000100000001 /* GameCenterPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A000022F00000100000001 /* GameCenterPlugin.swift */; };
 		B1A000012F00000100000016 /* StorePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A000022F00000100000016 /* StorePlugin.swift */; };
+		B1A000012F00000100000030 /* TrackingPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A000022F00000100000030 /* TrackingPlugin.swift */; };
 		B1A000032F00000100000001 /* BloqBridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1A000042F00000100000001 /* BloqBridgeViewController.swift */; };
 /* End PBXBuildFile section */
 
@@ -35,6 +36,7 @@
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 		B1A000022F00000100000001 /* GameCenterPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameCenterPlugin.swift; sourceTree = "<group>"; };
 		B1A000022F00000100000016 /* StorePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorePlugin.swift; sourceTree = "<group>"; };
+		B1A000022F00000100000030 /* TrackingPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackingPlugin.swift; sourceTree = "<group>"; };
 		B1A000042F00000100000001 /* BloqBridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BloqBridgeViewController.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -74,6 +76,7 @@
 				B1A000042F00000100000001 /* BloqBridgeViewController.swift */,
 				B1A000022F00000100000001 /* GameCenterPlugin.swift */,
 				B1A000022F00000100000016 /* StorePlugin.swift */,
+				B1A000022F00000100000030 /* TrackingPlugin.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -196,6 +199,7 @@
 				B1A000032F00000100000001 /* BloqBridgeViewController.swift in Sources */,
 				B1A000012F00000100000001 /* GameCenterPlugin.swift in Sources */,
 				B1A000012F00000100000016 /* StorePlugin.swift in Sources */,
+				B1A000012F00000100000030 /* TrackingPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
